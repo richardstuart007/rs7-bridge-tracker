@@ -1,0 +1,8 @@
+# Project-specific ignores only — common patterns in ~/.claude/shared/gitignore_global
+# .env* repeated here as a backstop: the global file is on Google Drive and is silently skipped if Drive isn't available
+.env*
+
+# ~/.claude/shared/gitignore_global has a bare `build/` rule (for CRA/Vite output dirs) that also
+# matches this Next.js app's src/app/api/build/ route folder — un-ignore it so the
+# cron/pipeline route files are tracked and deploy.
+!src/app/api/build/
