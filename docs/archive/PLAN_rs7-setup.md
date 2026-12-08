@@ -99,7 +99,7 @@ Decide:
   git status --short
 - [x] Any manual SQL from earlier steps confirmed as run (only CREATE DATABASE, step 4 — user confirmed)
 - [x] #commit: type-check and build, patch version bump, first commit (git add -A), push (upstream set automatically), PLAN_rs7-setup.md moved to docs/archive and that move committed and pushed
-- [ ] Check the commit is on GitHub:
+- [x] Check the commit is on GitHub (51a8510 pushed; main tracks origin/main):
   git log --oneline -3
   git status -sb
 
