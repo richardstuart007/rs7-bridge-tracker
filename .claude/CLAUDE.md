@@ -14,6 +14,32 @@ npm run localprod    # port 4042, prod DB (read-only testing)
 Env files: `.env.locallocal` (local Postgres) and `.env.localprod` (Neon/prod).  
 The selected env is copied to `.env` before `next dev` starts.
 
+## Production
+
+Live from this repo since 2026-12-10 (first deployment: commit `4251252`).
+
+- **Vercel project:** `rs7-bridge-tracker` — https://rs7-bridge-tracker.vercel.app (the only
+  domain). It is the old `rs7-bridge` project renamed and relinked from the old repo
+  `richardstuart007/next-bridge`; env vars and crons carried over. The old domains
+  `rs7-bridge.vercel.app` and `next-bridge-tracker.vercel.app` were removed — no redirects.
+  Pushes to `next-bridge` no longer deploy.
+- **GitHub repo:** `richardstuart007/rs7-bridge-tracker` (public), production branch `main` —
+  every push to `main` deploys.
+- **Database (Neon, unchanged by the move):** host
+  `ep-still-flower-amv17pyu-pooler.c-5.us-east-1.aws.neon.tech`, database `neondb`.
+  `.env.localprod` points at the same database. Only the local database was renamed.
+- **Crons:** the 12 daily jobs in `vercel.json`, 12:50–15:25 UTC (see "Cron" below). Only
+  `scrape-akbc-day` (×2) and `scrape-tracked-batch` (×6) check `CRON_SECRET`; `start-run`,
+  `partners`, `stats-player`, `stats-partner` don't (user decision 2026-12-10: left as is).
+- **Production env vars:** POSTGRES_URL, POSTGRES_DATABASE_LOCATION (`prod` — header badge),
+  NEXT_PUBLIC_APPENV_DBHANDLER (`VERCEL_PG`), NEXT_PUBLIC_APPENV_LOG_I, CRON_SECRET.
+  NEXT_PUBLIC_APPENV_ISDEV is local-only (`true` in both env files; unset/false on Vercel —
+  `true` would open `/owner` and skip the CRON_SECRET check).
+  POSTGRES_USER/HOST/PASSWORD/DATABASE are read by nothing.
+- **`table_query` returns `{ ok, data, error }`** (since the nextjs-shared 2.1.84 TableResult
+  migration, inherited by rs7-shared) — always unwrap `.data` before sending rows to the client.
+  The player/session results routes were missed in that migration and fixed 2026-12-10.
+
 ## Table naming conventions
 
 - All tables: `txx_name`, all columns: `xx_columnname`
