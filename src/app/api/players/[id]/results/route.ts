@@ -11,6 +11,10 @@
 //
 //    Returns:
 //      JSON array of result rows; 400 on a bad id, 500 { error } on failure
+//
+//  3) CHANGE HISTORY
+//    2026-12-10 — returns the rows array again (table_query's { ok, data, error } wrapper was
+//                 being sent as-is); a failed query now returns 500 { error }
 //==============================================================================================
 
 import { NextRequest, NextResponse } from 'next/server'
@@ -74,7 +78,15 @@ export async function GET(
 
     query += ' ORDER BY se_run_id DESC'
 
-    const rows = await table_query({ caller: 'players/[id]/results', table: 'tre_results', query, params: queryParams })
+    //
+    //  rs7-shared table_query returns { ok, data, error } — send only the rows (data)
+    //
+    const result = await table_query({ caller: 'players/[id]/results', table: 'tre_results', query, params: queryParams })
+    if (!result.ok) {
+      await write_logging({ lg_functionname: 'GET', lg_caller: 'players/[id]/results', lg_msg: 'Failed to load player results: ' + result.error, lg_severity: 'E' })
+      return NextResponse.json({ error: result.error }, { status: 500 })
+    }
+    const rows = result.data
 
     return NextResponse.json(rows)
   } catch (err) {
