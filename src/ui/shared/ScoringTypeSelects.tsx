@@ -1,6 +1,7 @@
 'use client'
 
 import MySelect from 'rs7-shared/MySelect'
+import { MyButton } from 'rs7-shared/MyButton'
 import { StringMultiSelect } from '@/src/ui/shared/LookupSelects'
 import { SCORING_TYPES, WIDTH_SCORING } from '@/src/lib/constants'
 
@@ -35,13 +36,19 @@ export function ScoringTypeToggle({ value, onChange }: {
   value: (typeof SCORING_TYPES)[number]
   onChange: (value: (typeof SCORING_TYPES)[number]) => void
 }) {
+  //
+  //  Each pill's MyButton class, computed here rather than in the JSX
+  //
+  const pills = SCORING_TYPES.map(s => {
+    const cls = `h-auto md:h-auto px-2 md:px-2 py-0.5 rounded-none text-xs ${value === s ? 'bg-blue-600 hover:bg-blue-600 text-white' : 'bg-white hover:bg-gray-50 text-gray-700'}`
+    return { s, cls }
+  })
   return (
     <div className='flex rounded border border-gray-300 overflow-hidden text-xs'>
-      {SCORING_TYPES.map(s => (
-        <button key={s} onClick={() => onChange(s)}
-          className={`px-2 py-0.5 ${value === s ? 'bg-blue-600 text-white' : 'bg-white text-gray-700 hover:bg-gray-50'}`}>
-          {s}
-        </button>
+      {pills.map(p => (
+        <MyButton key={p.s} onClick={() => onChange(p.s)} overrideClass={p.cls}>
+          {p.s}
+        </MyButton>
       ))}
     </div>
   )

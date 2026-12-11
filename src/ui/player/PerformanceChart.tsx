@@ -209,6 +209,19 @@ export default function PerformanceChart({ results, scoring }: Props) {
     setSelectedIds(next)
   }
 
+  //
+  //  Partner chips — each MyButton's class (and a selected chip's colour) computed here, not
+  //  in the JSX
+  //
+  const partnerChips = partnerOrder.map(id => {
+    const meta = partnerMeta.get(id)!
+    const sel  = selectedIds.has(id)
+    const cls = `h-auto md:h-auto px-1.5 md:px-1.5 py-0.5 rounded text-xs border transition-colors ${sel ? 'text-white border-transparent hover:bg-transparent' : 'border-gray-300 text-gray-500 bg-white hover:bg-gray-50'}`
+    const style = sel ? { backgroundColor: meta.color } : {}
+    const text = `${meta.name} (${meta.avg.toFixed(dp)}${unit})`
+    return { id, cls, style, text }
+  })
+
   return (
     <div className='space-y-3'>
       <div className='flex items-center gap-4 flex-wrap'>
@@ -237,17 +250,12 @@ export default function PerformanceChart({ results, scoring }: Props) {
       {partnerOrder.length > 0 && (
         <div className='flex flex-wrap items-center gap-1.5'>
           <span className='text-xs text-gray-500 font-medium whitespace-nowrap'>Show on graph:</span>
-          {partnerOrder.map(id => {
-            const meta = partnerMeta.get(id)!
-            const sel  = selectedIds.has(id)
-            return (
-              <button key={id} onClick={() => toggleId(id)}
-                className={`rounded px-1.5 py-0.5 text-xs border transition-colors ${sel ? 'text-white border-transparent' : 'border-gray-300 text-gray-500 bg-white hover:bg-gray-50'}`}
-                style={sel ? { backgroundColor: meta.color } : {}}>
-                {meta.name} ({meta.avg.toFixed(dp)}{unit})
-              </button>
-            )
-          })}
+          {partnerChips.map(chip => (
+            <MyButton key={chip.id} onClick={() => toggleId(chip.id)}
+              overrideClass={chip.cls} style={chip.style}>
+              {chip.text}
+            </MyButton>
+          ))}
         </div>
       )}
 

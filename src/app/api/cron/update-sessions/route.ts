@@ -60,16 +60,15 @@ async function run(toDate?: string, fetchTimeoutMs?: number): Promise<NextRespon
     const clubResultsResult  = await buildResultsFromStaging(false, clubResult.from_date, clubResult.to_date)
     await log(`Build (AKBC): ${clubSessionsResult.inserted} sessions, ${clubResultsResult.inserted} results`)
 
-    const trackedResult = await scrapeTrackedPlayerSessions(toDate, fetchTimeoutMs)
+    const trackedResult = await scrapeTrackedPlayerSessions(fetchTimeoutMs)
     await log(`Scrape Tracked Players: ${trackedResult.run_ids_new} new run_ids, ${trackedResult.pairs_total} pairs, ${trackedResult.players_created} new players`)
 
     //
-    //  Cap both tracked build steps at toDate too — belt and braces alongside the
-    //  scrape's own date check, so anything already staged past the cap stays unprocessed
-    //  until it is lifted
+    //  No To date for tracked players (user decision 2026-12-11) — the scrape has no date
+    //  filter (it skips run_ids already stored), so both tracked builds take everything staged
     //
-    const trackedSessionsResult = await buildSessionsFromStaging(false, undefined, toDate, 'tracked')
-    const trackedResultsResult  = await buildResultsFromStaging(false, undefined, toDate, 'tracked')
+    const trackedSessionsResult = await buildSessionsFromStaging(false, undefined, undefined, 'tracked')
+    const trackedResultsResult  = await buildResultsFromStaging(false, undefined, undefined, 'tracked')
     await log(`Build (Tracked): ${trackedSessionsResult.inserted} sessions, ${trackedResultsResult.inserted} results`)
 
     const t0Partners = Date.now()

@@ -10,6 +10,7 @@
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import MyPaginationFooter from 'rs7-shared/MyPaginationFooter'
+import { MyToggle } from 'rs7-shared/MyToggle'
 import { saveBackNav } from 'rs7-shared/useBackNav'
 import { FilterName } from '@/src/ui/shared/FilterName'
 import { NumberFilterInput } from '@/src/ui/shared/NumberFilterInput'
@@ -135,10 +136,9 @@ export default function PlayersAdmin() {
                   <tr key={pl_plid}
                     className={`border-b border-gray-100 ${pl_tracked ? 'bg-green-50' : 'hover:bg-gray-50'}`}>
                     <td className='py-1.5'>
-                      <input type='checkbox' checked={pl_tracked}
+                      <MyToggle inputName={`pl_tracked_${pl_plid}`} inputValue={pl_tracked}
                         disabled={toggling.has(pl_plid)}
-                        onChange={() => toggle(pl_plid, pl_tracked)}
-                        className='cursor-pointer' />
+                        onChange={() => toggle(pl_plid, pl_tracked)} />
                     </td>
                     <td className='py-1.5 font-medium'>
                       <Link href={`/player/${pl_plid}`} className='text-blue-600 hover:underline'

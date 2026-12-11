@@ -21,9 +21,17 @@
 import { useState } from 'react'
 import { VALUE_DISPLAY_MAX_LENGTH } from '@/src/lib/constants'
 import { MyTab } from 'rs7-shared/MyTab'
+import { MyButton } from 'rs7-shared/MyButton'
 
 const TAB_ACTIVE  = 'px-4 py-2 text-sm font-medium border-b-2 -mb-px transition-colors border-blue-600 text-blue-600'
 const TAB_PASSIVE = 'px-4 py-2 text-sm font-medium border-b-2 -mb-px transition-colors border-transparent text-gray-500 hover:text-gray-700'
+
+//
+//  MyButton overrides that keep PopoverButton's original look: an outlined blue link-style
+//  trigger and a plain grey × (both cancel MyButton's filled blue default)
+//
+const LINK_BUTTON_CLASS  = 'h-auto md:h-auto px-1.5 md:px-1.5 py-0.5 leading-none text-xs text-blue-600 hover:text-blue-800 bg-transparent hover:bg-transparent border border-blue-300 rounded'
+const CLOSE_BUTTON_CLASS = 'h-auto md:h-auto px-0 md:px-0 leading-none text-sm font-bold text-gray-400 hover:text-gray-700 bg-transparent hover:bg-transparent'
 
 export type ConstantEntry = {
   name: string
@@ -107,30 +115,44 @@ function PopoverButton({ label, align = 'right', children }: { label: string; al
 
   return (
     <span className='relative inline-block'>
-      <button
+      <MyButton
         type='button'
-        onClick={() => setOpen(o => !o)}
-        className='text-xs text-blue-600 hover:text-blue-800 border border-blue-300 rounded px-1.5 py-0.5 leading-none'
+        onClick={handleToggle}
+        overrideClass={LINK_BUTTON_CLASS}
       >
         {label}
-      </button>
+      </MyButton>
 
       {open && (
         <div className={`absolute z-20 mt-1 ${align === 'left' ? 'left-0' : 'right-0'} w-[32rem] max-h-64 overflow-y-auto p-3 bg-blue-50 border border-blue-200 rounded-md shadow-xl text-xs`}>
           <div className='flex justify-end mb-2'>
-            <button
-              onClick={() => setOpen(false)}
-              className='text-gray-400 hover:text-gray-700 text-sm leading-none font-bold'
+            <MyButton
+              onClick={handleClose}
+              overrideClass={CLOSE_BUTTON_CLASS}
               type='button'
             >
               ×
-            </button>
+            </MyButton>
           </div>
           {children}
         </div>
       )}
     </span>
   )
+
+  //--------------------------------------------------------------------------------------------
+  //  handleToggle — opens / closes the popover
+  //--------------------------------------------------------------------------------------------
+  function handleToggle() {
+    setOpen(o => !o)
+  }
+
+  //--------------------------------------------------------------------------------------------
+  //  handleClose — closes the popover (the × button)
+  //--------------------------------------------------------------------------------------------
+  function handleClose() {
+    setOpen(false)
+  }
 }
 
 //----------------------------------------------------------------------------------------------

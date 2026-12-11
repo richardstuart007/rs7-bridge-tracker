@@ -15,11 +15,18 @@
 //  2) NOTES
 //    "All selected" is represented as a full Set, not an empty one; toggling a single row while
 //    All is active narrows to just that row.
+//
+//  3) CHANGE HISTORY
+//    2026-12-11 — the "All" box and each player row use rs7-shared MyToggle instead of a raw
+//                 checkbox; same meaning (All = full Set; clicking a row from All narrows to it)
 //==============================================================================================
 
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useId } from 'react'
 import { MyButton } from 'rs7-shared/MyButton'
+import { MyToggle } from 'rs7-shared/MyToggle'
 import { WIDTH_PLID } from '@/src/lib/constants'
+
+const ROW_CLASS = 'flex items-center gap-2 px-3 py-1 hover:bg-gray-50 text-xs whitespace-nowrap'
 
 export function FilterPlid({ players, selected, onChange, overrideClass = WIDTH_PLID }: {
   players: { plid: number; name: string; count: number; tracked: boolean }[]
@@ -29,6 +36,11 @@ export function FilterPlid({ players, selected, onChange, overrideClass = WIDTH_
 }) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
+  //
+  //  MyToggle uses inputName as the element id — useId keeps the ids unique when more than one
+  //  FilterPlid is on a page
+  //
+  const idBase = `filter_plid_${useId()}`
 
   useEffect(() => {
     if (!open) return
@@ -45,6 +57,20 @@ export function FilterPlid({ players, selected, onChange, overrideClass = WIDTH_
   const allSelected = selected.size === players.length
   const trackedPlids = players.filter(p => p.tracked).map(p => p.plid)
   const label = allSelected ? 'All' : `${selected.size} / ${players.length}`
+  const allRowClass = `${ROW_CLASS} border-b border-gray-100 font-medium`
+  const allInputName = `${idBase}_all`
+  //
+  //  One prepared row per player: toggle id, checked state (unticked while All) and row class
+  //  (green when tracked)
+  //
+  const playerRows = players.map(p => ({
+    plid:      p.plid,
+    name:      p.name,
+    count:     p.count,
+    inputName: `${idBase}_${p.plid}`,
+    checked:   !allSelected && selected.has(p.plid),
+    rowClass:  p.tracked ? `${ROW_CLASS} text-green-700` : ROW_CLASS
+  }))
 
   //--------------------------------------------------------------------------------------------
   //  toggleAll — selects every player
@@ -82,21 +108,21 @@ export function FilterPlid({ players, selected, onChange, overrideClass = WIDTH_
       </MyButton>
       {open && (
         <div className='absolute left-0 top-full z-20 bg-white border border-gray-200 rounded shadow-lg min-w-max max-h-56 overflow-y-auto'>
-          <label className='flex items-center gap-2 px-3 py-1 hover:bg-gray-50 cursor-pointer text-xs border-b border-gray-100 font-medium whitespace-nowrap'>
-            <input type='checkbox' checked={allSelected} onChange={toggleAll} />
+          <div className={allRowClass}>
+            <MyToggle inputName={allInputName} inputValue={allSelected} onChange={toggleAll} />
             All
-          </label>
+          </div>
           {trackedPlids.length > 0 && (
             <MyButton type='button' onClick={selectTracked}
               overrideClass='w-full text-left px-3 py-1 hover:bg-green-50 text-xs text-green-700 font-medium border-b border-gray-100 whitespace-nowrap bg-white justify-start h-auto md:h-auto rounded-none'>
               ● Select tracked ({trackedPlids.length})
             </MyButton>
           )}
-          {players.map(p => (
-            <label key={p.plid} className={`flex items-center gap-2 px-3 py-1 hover:bg-gray-50 cursor-pointer text-xs whitespace-nowrap ${p.tracked ? 'text-green-700' : ''}`}>
-              <input type='checkbox' checked={!allSelected && selected.has(p.plid)} onChange={() => toggle(p.plid)} />
-              {p.name} <span className='text-gray-400'>({p.count})</span>
-            </label>
+          {playerRows.map(r => (
+            <div key={r.plid} className={r.rowClass}>
+              <MyToggle inputName={r.inputName} inputValue={r.checked} onChange={() => toggle(r.plid)} />
+              {r.name} <span className='text-gray-400'>({r.count})</span>
+            </div>
           ))}
         </div>
       )}

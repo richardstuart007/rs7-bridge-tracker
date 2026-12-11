@@ -23,6 +23,12 @@ import {
   SCRAPE_MAX_DURATION_SECONDS,
   SCRAPE_FALLBACK_LOOKBACK_DAYS,
   TRACKED_SCRAPE_BATCH_SIZE,
+  NZB_ORIGIN,
+  NZB_SEARCH_ROW_CAP,
+  NZB_BOOKMARKLET_DELAY_MS,
+  AKBC_BOOKMARKLET_MAX_DAYS,
+  TRACKED_BOOKMARKLET_MAX_SESSIONS,
+  NZB_CLUB_NAME_ALIASES,
   MP_PERCENTAGE_MIN,
   MP_PERCENTAGE_MAX,
   VP_SCORE_SANITY_MAX,
@@ -31,7 +37,6 @@ import {
   PLAYER_SEARCH_LIMIT,
   PLAYER_SEARCH_ALL_LIMIT,
   PIPELINE_RECENT_RUN_IDS_LIMIT,
-  PIPELINE_RUN_POLL_MS,
   EARLIEST_DATA_DATE,
   CHART_TOP_N_PRESELECTED,
   ROWS_PER_PAGE,
@@ -73,10 +78,16 @@ const CONSTANTS_SECTIONS: ConstantSection[] = [
     heading: 'Scrape / Club',
     entries: [
       { name: 'BRIDGE_CLUB_ID', value: BRIDGE_CLUB_ID, description: 'NZB club id for AKBC — filters nzbridge.co.nz results pages to this club during discovery/scrape.', consumers: ['pipelineScrape.ts: scrapeClubSessions', 'scrape/discover/nzb-by-date/route.ts: POST', 'scrape/raw/nzb-by-date/route.ts: POST', 'PipelineTable.tsx: PipelineTable'] },
-      { name: 'FETCH_TIMEOUT_MS', value: FETCH_TIMEOUT_MS, description: "Abort timeout for a single scrape HTML fetch. Default for the Pipeline page's 'Fetch timeout (s)' input; overrideable per run via ?fetch_timeout_ms=.", consumers: ['fetchHtml.ts: fetchWithTimeout', 'pipelineScrape.ts: fetchWithTimeout', 'PipelineTable.tsx: PipelineTable'] },
+      { name: 'FETCH_TIMEOUT_MS', value: FETCH_TIMEOUT_MS, description: "Abort timeout for a single scrape HTML fetch; overrideable per run via ?fetch_timeout_ms=.", consumers: ['fetchHtml.ts: fetchWithTimeout', 'pipelineScrape.ts: fetchWithTimeout'] },
       { name: 'SCRAPE_MAX_DURATION_SECONDS', value: SCRAPE_MAX_DURATION_SECONDS, description: 'Canonical value for the hard Vercel `export const maxDuration` on the long-running pipeline routes (scrape, scrape-tracked, stats, cron/update-sessions). Next.js route config must be a literal, so each route writes `= 300` directly and keeps it in sync with this — no code imports it.', consumers: [] },
       { name: 'SCRAPE_FALLBACK_LOOKBACK_DAYS', value: SCRAPE_FALLBACK_LOOKBACK_DAYS, description: "Days back the automatic scrape 'From' date falls back to when no session has ever been built yet.", consumers: ['pipelineScrape.ts: getDateRange'] },
       { name: 'TRACKED_SCRAPE_BATCH_SIZE', value: TRACKED_SCRAPE_BATCH_SIZE, description: 'How many tracked players one /api/build/scrape-tracked-batch cron job handles (?batch=N → LIMIT this OFFSET N*this on the pl_name-ordered tracked list).', consumers: ['pipelineScrape.ts: scrapeTrackedPlayerSessions'] },
+      { name: 'NZB_ORIGIN', value: NZB_ORIGIN, description: 'nzbridge.co.nz origin — base of every scrape URL, and the only origin allowed (CORS) to call the AKBC bookmarklet routes.', consumers: ['pipelineScrape.ts: NZB_BASE', 'nzbCors.ts: nzbCorsHeaders', 'akbcBookmarklet.ts: buildAkbcBookmarklet', 'PipelineTable.tsx: PipelineTable'] },
+      { name: 'NZB_SEARCH_ROW_CAP', value: NZB_SEARCH_ROW_CAP, description: "nzbridge's results search returns at most this many rows; an imported page with this many is refused as possibly cut off.", consumers: ['pipelineScrape.ts: importAkbcPage'] },
+      { name: 'NZB_BOOKMARKLET_DELAY_MS', value: NZB_BOOKMARKLET_DELAY_MS, description: 'nzbridge bookmarklets (rows 1e / 2e): pause before every nzbridge fetch after the first.', consumers: ['akbcBookmarklet.ts: buildAkbcBookmarklet', 'akbcBookmarklet.ts: buildTrackedBookmarklet', 'PipelineTable.tsx: PipelineTable'] },
+      { name: 'AKBC_BOOKMARKLET_MAX_DAYS', value: AKBC_BOOKMARKLET_MAX_DAYS, description: 'AKBC bookmarklet (row 1e): most days imported per click.', consumers: ['akbcBookmarklet.ts: buildAkbcBookmarklet', 'PipelineTable.tsx: PipelineTable'] },
+      { name: 'TRACKED_BOOKMARKLET_MAX_SESSIONS', value: TRACKED_BOOKMARKLET_MAX_SESSIONS, description: 'Tracked bookmarklet (row 2e): most session pages fetched per click; the next click carries on.', consumers: ['akbcBookmarklet.ts: buildTrackedBookmarklet', 'PipelineTable.tsx: PipelineTable'] },
+      { name: 'NZB_CLUB_NAME_ALIASES', value: NZB_CLUB_NAME_ALIASES, description: 'Club names on nzbridge pages that Build Sessions stores under another name (nzbridge keeps the name a session was uploaded with), so a club has one tcl_clubs row — e.g. older AKBC sessions say "Remuera Bowls & Bridge Inc", stored as "RBB Auckland" (club 106).', consumers: ['buildSteps.ts: clubNameCaseSql'] },
       { name: 'SCRAPE_DEFAULT_TO_DATE_WINDOW_DAYS', value: SCRAPE_DEFAULT_TO_DATE_WINDOW_DAYS, description: '(Currently unused — the Pipeline page’s shared "To date" is now opt-in with no default. Retained for possible reuse.)', consumers: [] }
     ]
   },
@@ -109,8 +120,7 @@ const CONSTANTS_SECTIONS: ConstantSection[] = [
   {
     heading: 'Pipeline',
     entries: [
-      { name: 'PIPELINE_RECENT_RUN_IDS_LIMIT', value: PIPELINE_RECENT_RUN_IDS_LIMIT, description: "Number of most-recent run_ids offered in the Pipeline page's run-id picker.", consumers: ['pipelineLog.ts: getRecentRunIds'] },
-      { name: 'PIPELINE_RUN_POLL_MS', value: PIPELINE_RUN_POLL_MS, description: "How often (ms) the Pipeline Overview reloads its Jobs summary while a 'Run All Cron' request is in flight, so the new run_id and each completing step show live.", consumers: ['PipelineTable.tsx: PipelineTable'] }
+      { name: 'PIPELINE_RECENT_RUN_IDS_LIMIT', value: PIPELINE_RECENT_RUN_IDS_LIMIT, description: "Number of most-recent run_ids offered in the Pipeline page's run-id picker.", consumers: ['pipelineLog.ts: getRecentRunIds'] }
     ]
   },
   {

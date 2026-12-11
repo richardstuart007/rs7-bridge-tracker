@@ -286,6 +286,34 @@ export default function PartnersChart({ partners, self }: { partners: PartnerRef
     a.click(); URL.revokeObjectURL(url)
   }
 
+  //
+  //  Group selector and partner chips — each MyButton's class (and a selected chip's colour)
+  //  computed here, not in the JSX
+  //
+  const grpButtons = (['all', 'A', 'B', 'C'] as Grp[]).map(g => {
+    const cls = `h-auto md:h-auto px-2 md:px-2 py-0.5 rounded-none text-xs ${grp === g ? 'bg-blue-600 hover:bg-blue-600 text-white' : 'bg-white hover:bg-gray-50 text-gray-700'}`
+    const label = g === 'all' ? 'All' : g
+    return { g, cls, label }
+  })
+  const partnerChips = ordered.map(entry => {
+    const meta = entryMeta.get(entry.id)!
+    const sel  = selectedIds.has(entry.id)
+    const cls = `h-auto md:h-auto px-1.5 md:px-1.5 py-0.5 rounded text-xs border transition-colors ${sel ? 'text-white border-transparent hover:bg-transparent' : 'border-gray-300 text-gray-500 bg-white hover:bg-gray-50'}`
+    const style = sel ? { backgroundColor: meta.color } : {}
+    const text = `${entry.name} (${meta.avg.toFixed(dp)}${unit})`
+    return { id: entry.id, cls, style, text }
+  })
+
+  //----------------------------------------------------------------------------------------------
+  //  togglePartner — adds / removes one partner chip from the selected set
+  //  Params: id — the partner entry id
+  //----------------------------------------------------------------------------------------------
+  function togglePartner(id: (typeof ordered)[number]['id']) {
+    const next = new Set(selectedIds)
+    if (next.has(id)) next.delete(id); else next.add(id)
+    setSelectedIds(next)
+  }
+
   return (
     <div className='space-y-3'>
       <div className='flex items-center gap-4 flex-wrap'>
@@ -296,11 +324,10 @@ export default function PartnersChart({ partners, self }: { partners: PartnerRef
           <ScoringTypeToggle value={scoring} onChange={setScoring} />
           {/* Group selector */}
           <div className='flex rounded border border-gray-300 overflow-hidden text-xs'>
-            {(['all', 'A', 'B', 'C'] as Grp[]).map(g => (
-              <button key={g} onClick={() => setGrp(g)}
-                className={`px-2 py-0.5 ${grp === g ? 'bg-blue-600 text-white' : 'bg-white text-gray-700 hover:bg-gray-50'}`}>
-                {g === 'all' ? 'All' : g}
-              </button>
+            {grpButtons.map(b => (
+              <MyButton key={b.g} onClick={() => setGrp(b.g)} overrideClass={b.cls}>
+                {b.label}
+              </MyButton>
             ))}
           </div>
           {/* Smoothing */}
@@ -325,21 +352,12 @@ export default function PartnersChart({ partners, self }: { partners: PartnerRef
       {/* Partner chips — click to toggle */}
       {ordered.length > 0 && (
         <div className='flex flex-wrap gap-1.5'>
-          {ordered.map(entry => {
-            const meta = entryMeta.get(entry.id)!
-            const sel  = selectedIds.has(entry.id)
-            return (
-              <button key={entry.id} onClick={() => {
-                const next = new Set(selectedIds)
-                if (next.has(entry.id)) next.delete(entry.id); else next.add(entry.id)
-                setSelectedIds(next)
-              }}
-                className={`rounded px-1.5 py-0.5 text-xs border transition-colors ${sel ? 'text-white border-transparent' : 'border-gray-300 text-gray-500 bg-white hover:bg-gray-50'}`}
-                style={sel ? { backgroundColor: meta.color } : {}}>
-                {entry.name} ({meta.avg.toFixed(dp)}{unit})
-              </button>
-            )
-          })}
+          {partnerChips.map(chip => (
+            <MyButton key={chip.id} onClick={() => togglePartner(chip.id)}
+              overrideClass={chip.cls} style={chip.style}>
+              {chip.text}
+            </MyButton>
+          ))}
         </div>
       )}
 
