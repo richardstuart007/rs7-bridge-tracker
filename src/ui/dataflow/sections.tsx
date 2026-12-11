@@ -159,8 +159,8 @@ function TseSessionsSection() {
       <h5 className={H5}>Summary</h5>
       <p className={P}>
         Inserts one row per <Code>ts1_sessions</Code> row not already present, deriving day-of-week from
-        the date and MP/VP scoring from the score type; translates a couple of legacy club-name variants
-        (<Code>Auckland</Code> → <Code>Remuera Bowls &amp; Bridge Inc</Code>).
+        the date and MP/VP scoring from the score type; maps old club names through
+        <Code>NZB_CLUB_NAME_ALIASES</Code> (<Code>Auckland</Code> / <Code>Remuera Bowls &amp; Bridge Inc</Code> → <Code>RBB Auckland</Code>).
       </p>
       <h5 className={H5}>Details</h5>
       <ol className={OL}>
@@ -456,8 +456,8 @@ function BuildSessionsSection() {
       <h5 className={H5}>Summary</h5>
       <p className={P}>
         Inserts one row per <Code>ts1_sessions</Code> row not already present, deriving day-of-week
-        from the date and MP/VP scoring from the score type; translates a couple of legacy
-        club-name variants (<Code>Auckland</Code> → <Code>Remuera Bowls &amp; Bridge Inc</Code>).
+        from the date and MP/VP scoring from the score type; maps old club names through
+        <Code>NZB_CLUB_NAME_ALIASES</Code> (<Code>Auckland</Code> / <Code>Remuera Bowls &amp; Bridge Inc</Code> → <Code>RBB Auckland</Code>).
       </p>
       <h5 className={H5}>Details</h5>
       <ol className={OL}>

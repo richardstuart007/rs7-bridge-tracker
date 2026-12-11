@@ -28,7 +28,15 @@ Live from this repo since 2026-12-10 (first deployment: commit `4251252`).
 - **Database (Neon, unchanged by the move):** host
   `ep-still-flower-amv17pyu-pooler.c-5.us-east-1.aws.neon.tech`, database `neondb`.
   `.env.localprod` points at the same database. Only the local database was renamed.
-- **Crons:** the 12 daily jobs in `vercel.json`, 12:50–15:25 UTC (see "Cron" below). Only
+- **Crons: DISABLED since 2026-12-11.** nzbridge.co.nz's Cloudflare bot check (since ~2026-08-31)
+  blocks every server-side fetch, from Vercel and locally, so the crons only logged 403s.
+  `vercel.json` now holds only `git`; the full cron list is kept verbatim in `vercel.old.json`
+  (Vercel reads only `vercel.json`). "Run All Cron" was removed from `/owner/pipeline`.
+  AKBC is now loaded by the **1e bookmarklet** (row 1e on the AKBC tab) from the user's own
+  browser tab on nzbridge into **locallocal**, Finish steps run there, then dbadmin copies
+  locallocal → prod. To re-enable: copy `crons` from `vercel.old.json` back into `vercel.json`,
+  then `#commit`. The notes below describe the cron model as it was.
+- **Crons (as they were):** the 12 daily jobs, 12:50–15:25 UTC (see "Cron" below). Only
   `scrape-akbc-day` (×2) and `scrape-tracked-batch` (×6) check `CRON_SECRET`; `start-run`,
   `partners`, `stats-player`, `stats-partner` don't (user decision 2026-12-10: left as is).
 - **Production env vars:** POSTGRES_URL, POSTGRES_DATABASE_LOCATION (`prod` — header badge),
@@ -226,7 +234,8 @@ empty → routes parse with `|| undefined` → treated as absent, zero behaviour
 so the `/owner/pipeline` **Run All Cron** button can substitute UI test values without knowing
 which route takes what (Phase 9).
 
-`/owner/pipeline` **Run All Cron** (Phase 9, `PipelineTable.tsx` `handleRunFullCron`) iterates
+*(Removed 2026-12-11, with the crons — kept here for history.)*
+`/owner/pipeline` **Run All Cron** (Phase 9, `PipelineTable.tsx` `handleRunFullCron`) iterated
 `vercel.json`'s `crons` array in file order and POSTs each `path` one at a time — so a manual
 "whole pipeline" run fires the exact routes Vercel schedules, no parallel implementation.
 `fillCronParams()` fills the empty `to_date=` / `fetch_timeout_ms=` placeholders from the

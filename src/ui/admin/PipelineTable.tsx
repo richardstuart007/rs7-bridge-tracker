@@ -7,17 +7,28 @@
 //      PipelineSummary(steps)  — run-id picker + JobsTable (tpip_pipelinelog), any step range
 //      StepTable / StepRow     — the manual per-step Run-button table shell + one row renderer
 //      renderPanel(scope)      — PipelineSummary + StepTable for one scope (akbc / tracked / finish)
-//    The AKBC / Tracked / Finish tabs are each one renderPanel(); Overview is the Start Run /
-//    Run All Cron controls + max-date strip, then the three panels stacked — no bespoke layout.
+//    The AKBC / Tracked / Finish tabs are each one renderPanel(); Overview is the Start Run
+//    control + max-date strip, then the three panels stacked — no bespoke layout.
 //
 //  2) NOTES
 //    Top-level function order is kept helpers-first, main-component-last (against the usual
 //    convention): the module-level STATS_SUB_ROWS constant calls playerStatsSql/partnerStatsSql
 //    at init time, so a clean main-first reorder is entangled with const-initialisation order.
 //    All declarations hoist, so the arrangement is cosmetic. Flagged for a separate review.
+//
+//  3) CHANGE HISTORY
+//    2026-12-11 — "Run All Cron" removed with its Fetch timeout input, run-in-progress strip and
+//                 poll timer: the Vercel crons are disabled (nzbridge's Cloudflare check blocks
+//                 their scrapes, locally too). The cron list is kept in vercel.old.json
+//    2026-12-11 — row 2e "Browser bookmarklet — Tracked"; handleCopyBookmarklet takes the
+//                 results key and route, shared by 1e and 2e; 2a help no longer date-driven
+//    2026-12-11 — "How to" MyHelp under the tab bar, text per tab from TAB_HELP (replaces
+//                 the page-level PipelineHelp popover, which was removed)
+//    2026-12-12 — row 1e "Gap from" date (StepRow's new optional `extra` slot) copies a
+//                 gap-fill AKBC bookmark; help and How to explain it
 //==============================================================================================
 
-import { useState, useEffect, Fragment } from 'react'
+import { useState, useEffect, useRef, Fragment } from 'react'
 import MyBox from 'rs7-shared/MyBox'
 import { MyButton } from 'rs7-shared/MyButton'
 import { MyInput } from 'rs7-shared/MyInput'
@@ -28,11 +39,10 @@ import { MyHelpStep } from 'rs7-shared/MyHelpStep'
 import { getRecentRunIds, getPipelineRunStatus, type PipelineStatus } from '@/src/lib/actions/pipelineLog'
 import { getScrapeFromDate, getPipelineMaxDates } from '@/src/lib/actions/pipelineScrape'
 import {
-  refreshSessionsStatus, refreshResultsStatus, refreshPartnersStatus, getStagingCounts,
-  type StepStatus, type StagingCounts
+  refreshSessionsStatus, refreshResultsStatus, refreshPartnersStatus,
+  type StepStatus
 } from '@/src/lib/actions/pipelineStatus'
-import { FETCH_TIMEOUT_MS, PIPELINE_RUN_POLL_MS, TOURNAMENT_GROUP_SQL_EXPR, BRIDGE_CLUB_ID } from '@/src/lib/constants'
-import vercelConfig from '@/vercel.json'
+import { TOURNAMENT_GROUP_SQL_EXPR, BRIDGE_CLUB_ID, NZB_ORIGIN, AKBC_BOOKMARKLET_MAX_DAYS, NZB_BOOKMARKLET_DELAY_MS, TRACKED_BOOKMARKLET_MAX_SESSIONS } from '@/src/lib/constants'
 
 type StepResult = { data: Record<string, unknown> | null; error: string | null }
 
@@ -49,6 +59,74 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'tracked',  label: 'Tracked Players' },
   { id: 'finish',   label: 'Finish' },
 ]
+
+//
+//  TAB_HELP — the "How to" popover text for each tab (what to do there, in order). Numbers come
+//  from the constants so the text follows them. TAB_HELP_PANEL_CLASS widens MyHelp's default
+//  max-w-md panel so the steps fit without wrapping every line.
+//
+const TAB_HELP: Record<Tab, string> = {
+  overview: [
+    'The routine:',
+    '1. Click Start Run. This starts a new run, so the Summaries group today\'s work together. It also clears the staging tables (ts1/ts2), which are already built.',
+    '2. Go to the AKBC tab and follow its How to until the box says "up to date".',
+    '3. Go to the Tracked Players tab and follow its How to until the box says "all players checked".',
+    '4. Go to the Finish tab and click Run All.',
+    '5. Copy locallocal to prod with dbadmin.',
+    '',
+    'The AKBC / Tracked dates show the latest session stored for each. The To date only limits the server AKBC steps 1a–1c; the bookmark always stops at yesterday.',
+  ].join('\n'),
+  akbc: [
+    ...bookmarkSetupSteps('1e', 'Browser bookmarklet — AKBC', 'RS7 AKBC → local'),
+    `5. A box opens at the top right: this is the scrape. It lists up to ${AKBC_BOOKMARKLET_MAX_DAYS} days and updates each one as it goes, ${NZB_BOOKMARKLET_DELAY_MS / 1000} s apart. Busy days (100+ rows) are split into separate sessions automatically.`,
+    '6. When the box says "Done … click the bookmark again to continue", click the bookmark again. Stop when it says "up to date".',
+    '7. If it says "Stopped", read the reason, then click the bookmark again; it carries on from where it stopped.',
+    '',
+    'Filling a missed stretch of days (the normal bookmark only goes forward from the latest stored day):',
+    'a. In row 1e set "Gap from" to the first missing day, click Run, and save the copied text as a separate bookmark, e.g. "RS7 AKBC gap → local".',
+    'b. On the nzbridge tab click that bookmark; click again after each "Done" until it says "gap filled". Sessions already stored are skipped.',
+    'c. Clear "Gap from" and carry on with the normal bookmark.',
+    '',
+    'Each imported day adds a step 1 row to the Summary on this tab. 1a–1c (server scrape) are blocked by Cloudflare. 1d (import a saved page) is only a fallback, for pages under 100 rows.',
+  ].join('\n'),
+  tracked: [
+    ...bookmarkSetupSteps('2e', 'Browser bookmarklet — Tracked', 'RS7 Tracked → local'),
+    `5. A box opens at the top right: this is the scrape. It lists every tracked player and checks each one in turn. Under each player it fetches that player's missing sessions, up to ${TRACKED_BOOKMARKLET_MAX_SESSIONS} per click.`,
+    `6. When the box says "limit of ${TRACKED_BOOKMARKLET_MAX_SESSIONS} reached, click the bookmark again to continue", click the bookmark again. A full click takes a while (about 15–20 s per session) — leave the nzbridge tab open until it finishes; if it is closed early, what was already imported is kept. Stop when it says "all players checked".`,
+    '7. If it says "Stopped", read the reason, then click the bookmark again; it carries on from where it stopped.',
+    '',
+    'The Summary shows one row per player ("N on page, M missing") and a totals row for each click. Tracked players are added or removed at /owner/players. 2a–2c are blocked by Cloudflare.',
+  ].join('\n'),
+  finish: [
+    'Run this only after AKBC and Tracked are caught up.',
+    'Run All runs Partners, then Player Stats, then Partner Stats. The stats are rebuilt in full each time, so run it once at the end, not after every click.',
+    'Then copy locallocal to prod with dbadmin.',
+  ].join('\n'),
+}
+//----------------------------------------------------------------------------------
+//  bookmarkSetupSteps — How to steps 1–4, shared by the AKBC and Tracked tabs:
+//  copy the bookmark from the row, paste it into the browser bookmark, open nzbridge
+//  in a new tab, click the bookmark there
+//  Params:
+//    num      — the row number, e.g. '1e'
+//    label    — the row label, e.g. 'Browser bookmarklet — AKBC'
+//    bookmark — the browser bookmark's name, e.g. 'RS7 AKBC → local'
+//  Returns: the four step lines
+//----------------------------------------------------------------------------------
+function bookmarkSetupSteps(num: string, label: string, bookmark: string): string[] {
+  const steps = [
+    'Setting up the bookmark (first time, and whenever the bookmark code changes):',
+    `1. In row ${num} (${label}), click Run. Processed shows "Copied — bookmark for http://localhost:4040".`,
+    `2. Open your bridge-tracker bookmark "${bookmark}" with right-click → Edit. Select its URL (Ctrl+A), paste (Ctrl+V), and Save.`,
+    '',
+    'Running it:',
+    `3. Open a new tab and go to ${NZB_ORIGIN}.`,
+    '4. From that tab, click the bookmark you just edited, and accept if the browser asks.',
+  ]
+  return steps
+}
+
+const TAB_HELP_PANEL_CLASS ='absolute z-20 mt-1 p-3 bg-blue-50 border border-blue-200 rounded-md text-xs space-y-2 max-w-2xl shadow-md'
 
 //
 //  Panel-title prefix for each pipeline scope — used by renderScopeSummary / renderScopeSteps to
@@ -169,16 +247,6 @@ function formatDuration(ms: number): string {
 }
 
 //----------------------------------------------------------------------------------------------
-//  formatElapsed — milliseconds as "M:SS" for the run-in-progress strip
-//----------------------------------------------------------------------------------------------
-function formatElapsed(ms: number): string {
-  const total = Math.floor(ms / 1000)
-  const m = Math.floor(total / 60)
-  const s = total % 60
-  return `${m}:${String(s).padStart(2, '0')}`
-}
-
-//----------------------------------------------------------------------------------------------
 //  formatPipToDate — a pip_to_date value (the run's To-date cap, only on the step-0 row) as
 //  "YYYY-MM-DD", or an em-dash when null. The pg driver hands a `date` column back as a Date at
 //  *local* midnight, so read local components — .toISOString() (UTC) would shift it a day.
@@ -212,43 +280,17 @@ function formatPipDate(value: string): string {
 }
 
 //----------------------------------------------------------------------------------------------
-//  runStep — POSTs to a pipeline step URL and returns its JSON, throwing on a non-OK response
+//  runStep — POSTs to a pipeline step URL and returns its JSON, throwing on a non-OK response.
+//  `body` (optional) is sent as text/plain — only the 1d Import saved page step uses it.
 //----------------------------------------------------------------------------------------------
-async function runStep(url: string): Promise<Record<string, unknown>> {
-  const res = await fetch(url, { method: 'POST' })
+async function runStep(url: string, body?: string): Promise<Record<string, unknown>> {
+  const init: RequestInit = body !== undefined
+    ? { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body }
+    : { method: 'POST' }
+  const res = await fetch(url, init)
   const json = await res.json()
   if (!res.ok) throw new Error(json.error ?? `HTTP ${res.status}`)
   return json
-}
-
-//
-//  CRON_JOBS — the production cron list, verbatim from vercel.json, in file order (which
-//  is also execution order). "Run All Cron" POSTs each `path` in turn so a manual run
-//  fires the exact same routes Vercel schedules — no parallel implementation to drift.
-//  `key` indexes the per-job result/error in `results`; `label` is the short name shown
-//  in the run-in-progress strip.
-//
-const CRON_JOBS: { path: string; key: string; label: string }[] = vercelConfig.crons.map(c => {
-  const [base, query = ''] = c.path.split('?')
-  const name = base.replace('/api/build/', '').replace('/api/cron/', '')
-  const batch = new URLSearchParams(query).get('batch')
-  const suffix = batch ? ` batch ${batch}` : ''
-  return { path: c.path, key: `cron:${name}${suffix}`, label: `${name}${suffix}` }
-})
-
-//----------------------------------------------------------------------------------------------
-//  fillCronParams — takes a vercel.json cron path (which carries empty ?to_date= /
-//  ?fetch_timeout_ms= placeholders) and substitutes the Overview field values, but only
-//  when a field is non-empty. Empty fields → the path is POSTed exactly as prod fires it.
-//----------------------------------------------------------------------------------------------
-function fillCronParams(path: string, toDate: string, fetchTimeoutSec: string): string {
-  const [base, query = ''] = path.split('?')
-  const q = new URLSearchParams(query)
-  if (q.has('to_date') && toDate) q.set('to_date', toDate)
-  if (q.has('fetch_timeout_ms') && fetchTimeoutSec) q.set('fetch_timeout_ms', String(Number(fetchTimeoutSec) * 1000))
-  const qs = q.toString()
-  const url = qs ? `${base}?${qs}` : base
-  return url
 }
 
 //----------------------------------------------------------------------------------------------
@@ -360,6 +402,7 @@ function JobsTable({ steps, runs }: { steps: number[]; runs: PipelineStatus[] })
                     .filter(r => r.pip_step === step && r.pip_batch === run.pip_batch && r.pip_sub_sub !== null)
                     .sort((a, b) => (a.pip_sub_sub ?? '').localeCompare(b.pip_sub_sub ?? ''))
                   const isOpen = expandedSubs[key] ?? false
+                  const expandIcon = isOpen ? '▼' : '▶'
                   //
                   //  pip_sub_step (a–d) names the stats groups on steps 4/5; every other
                   //  multi-row step identifies its rows by pip_batch (always ≥ 1) instead.
@@ -371,10 +414,10 @@ function JobsTable({ steps, runs }: { steps: number[]; runs: PipelineStatus[] })
                         <td className='px-2 py-1 text-center text-gray-400'>{step}</td>
                         <td className='px-2 py-1 text-center text-gray-700'>
                           {childRuns.length > 0 && (
-                            <button type='button' onClick={() => setExpandedSubs(p => ({ ...p, [key]: !isOpen }))}
-                              className='text-gray-500 hover:text-gray-700 mr-1'>
-                              {isOpen ? '▼' : '▶'}
-                            </button>
+                            <MyButton type='button' onClick={() => setExpandedSubs(p => ({ ...p, [key]: !isOpen }))}
+                              overrideClass='inline-flex h-auto md:h-auto px-0 md:px-0 mr-1 text-xs text-gray-500 hover:text-gray-700 bg-transparent hover:bg-transparent'>
+                              {expandIcon}
+                            </MyButton>
                           )}
                           {subLabel}
                         </td>
@@ -488,14 +531,16 @@ function dashCell() {
 //----------------------------------------------------------------------------------------------
 //  StepRow — one row of the manual step-runner table. The single row renderer shared by every
 //  panel (AKBC / Tracked / Finish); each column is `undefined` → dashCell(), or a node. `indent`
-//  is the stats sub-row style (no bold, pl-4 label, smaller Run button).
+//  is the stats sub-row style (no bold, pl-4 label, smaller Run button). `extra` is an optional
+//  control shown after the label (1e's gap From date).
 //----------------------------------------------------------------------------------------------
 function StepRow({
-  num, label, indent = false, help, processed, sql, refresh, remaining, statusNode, error, run,
+  num, label, indent = false, extra, help, processed, sql, refresh, remaining, statusNode, error, run,
 }: {
   num: string
   label: string
   indent?: boolean
+  extra?: React.ReactNode
   help?: React.ReactNode
   processed?: React.ReactNode
   sql?: React.ReactNode
@@ -508,7 +553,7 @@ function StepRow({
   return (
     <tr className={`border-t ${indent ? 'border-gray-50' : 'border-gray-100'}`}>
       <td className={`py-1 pr-2 text-xs ${indent ? '' : 'font-bold'}`}>{num}</td>
-      <td className={`py-1 pr-2 text-xs ${indent ? 'pl-4 text-gray-600' : 'font-bold'}`}>{label}</td>
+      <td className={`py-1 pr-2 text-xs ${indent ? 'pl-4 text-gray-600' : 'font-bold'}`}>{label}{extra}</td>
       {help ? <td className='py-1 pr-2'>{help}</td> : dashCell()}
       {processed !== undefined ? <td className='py-1 pr-2 text-gray-600'>{processed}</td> : dashCell()}
       {sql ? <td className='py-1 pr-2'>{sql}</td> : dashCell()}
@@ -609,31 +654,23 @@ export default function PipelineTable() {
   //  AKBC-only (winds the discovery start point back for historical reprocessing).
   //
   const [scrapeFromDate, setScrapeFromDate] = useState('')
+  //
+  //  Row 1e's gap From date: empty = the normal AKBC bookmark; set = a gap-fill bookmark
+  //  starting at that day. Separate from scrapeFromDate, which defaults to MAX(se_date).
+  //
+  const [bookmarkFromDate, setBookmarkFromDate] = useState('')
   const [pipelineToDate, setPipelineToDate] = useState('')
-
-  //
-  //  Overview "Run All Cron" per-fetch timeout override, entered in seconds, sent as
-  //  ?fetch_timeout_ms= (× 1000). Seeded from the constant; clearing it falls back to it.
-  //
-  const [cronFetchTimeoutSec, setCronFetchTimeoutSec] = useState(String(FETCH_TIMEOUT_MS / 1000))
-
-  //
-  //  "Run in progress" strip state — the coarse pipeline steps only log when their function
-  //  finishes, so during a long AKBC scrape the Jobs summary sits on "step 0 only". These
-  //  give visible movement: elapsed time from fullCronStartedAt + live staging row counts.
-  //
-  const [fullCronStartedAt, setFullCronStartedAt] = useState<number | null>(null)
-  const [stagingCounts,     setStagingCounts]     = useState<StagingCounts | null>(null)
-  //
-  //  Which CRON_JOBS entry the "Run All Cron" loop is currently POSTing (1-indexed), or null
-  //
-  const [cronProgress,      setCronProgress]      = useState<{ i: number; n: number; label: string } | null>(null)
 
   //
   //  MAX(se_date) per pipeline — akbc = club 106, tracked = everything else — shown on the
   //  Overview so it's clear how far each side has caught up
   //
   const [maxDates, setMaxDates] = useState<{ akbc: string | null; tracked: string | null } | null>(null)
+
+  //
+  //  Hidden file input for step 1d Import saved page — opened by 1d's Run (MyButton)
+  //
+  const importInputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => { doRefreshAll() }, [])
 
@@ -665,27 +702,6 @@ export default function PipelineTable() {
       //
     }
   }, [pipelineToDate])
-
-  //
-  //  While a full "Run All Cron" request is in flight, poll on a timer: bump refreshKey (each
-  //  panel's PipelineSummary picks up the new run_id once Start Run has logged, then each step
-  //  as it completes) and reload the staging counts + max dates for the progress strip. The
-  //  end-of-run refresh is handled by handleRunFullCron's finally block.
-  //
-  useEffect(() => {
-    if (running !== 'full-cron') {
-      setStagingCounts(null)
-      return
-    }
-    async function poll() {
-      setRefreshKey(k => k + 1)
-      setStagingCounts(await getStagingCounts())
-      setMaxDates(await getPipelineMaxDates())
-    }
-    poll()
-    const timer = setInterval(poll, PIPELINE_RUN_POLL_MS)
-    return () => clearInterval(timer)
-  }, [running])
 
   //----------------------------------------------------------------------------------------------
   //  doRefreshSessions / doRefreshResults / doRefreshPartners — reload one step's "remaining"
@@ -721,13 +737,14 @@ export default function PipelineTable() {
 
   //----------------------------------------------------------------------------------------------
   //  run — POSTs one step URL via runStep, stores its result/error under `key`, then runs
-  //  afterRefresh and bumps refreshKey so the Jobs summary reloads. Returns the step's data
+  //  afterRefresh and bumps refreshKey so the Jobs summary reloads. Returns the step's data.
+  //  `body` is passed through to runStep (the 1d import sends the saved page's HTML).
   //----------------------------------------------------------------------------------------------
-  async function run(key: string, url: string, afterRefresh: () => Promise<void>): Promise<Record<string, unknown> | null> {
+  async function run(key: string, url: string, afterRefresh: () => Promise<void>, body?: string): Promise<Record<string, unknown> | null> {
     setRunning(key)
     let data: Record<string, unknown> | null = null
     try {
-      data = await runStep(url)
+      data = await runStep(url, body)
       setResults(prev => ({ ...prev, [key]: { data, error: null } }))
     } catch (err) {
       setResults(prev => ({ ...prev, [key]: { data: null, error: String(err) } }))
@@ -753,6 +770,50 @@ export default function PipelineTable() {
   }
 
   //----------------------------------------------------------------------------------------------
+  //  handleChooseImportFile — 1d's Run button: opens the hidden file input's dialog
+  //----------------------------------------------------------------------------------------------
+  function handleChooseImportFile() {
+    importInputRef.current?.click()
+  }
+
+  //----------------------------------------------------------------------------------------------
+  //  handleImportFileChange — 1d: reads the picked saved page and runs it through the shared
+  //  run() flow (result in the Result/Processed cells, Summary refresh), then refreshes the
+  //  status counts and the max dates
+  //  Params: e — the hidden file input's change event
+  //----------------------------------------------------------------------------------------------
+  async function handleImportFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const picked = e.target.files?.[0] ?? null
+    //
+    //  Clear the input so picking the same file again (a re-import) still fires onChange
+    //
+    e.target.value = ''
+    if (!picked) return
+    const html = await picked.text()
+    const data = await run('import-akbc', '/api/build/import-akbc-page', doRefreshAll, html)
+    return data
+  }
+
+  //----------------------------------------------------------------------------------------------
+  //  handleCopyBookmarklet — 1e's / 2e's Run: gets the bookmarklet built for this server
+  //  through the shared run() flow, then copies it to the clipboard (a clipboard failure is
+  //  shown in the row's Error cell)
+  //  Params:
+  //    key  — the results key, 'akbc-bookmarklet' or 'tracked-bookmarklet'
+  //    path — the route that builds it, /api/build/<key> (1e adds ?from= for a gap fill)
+  //----------------------------------------------------------------------------------------------
+  async function handleCopyBookmarklet(key: string, path: string) {
+    const data = await run(key, path, async () => {})
+    const bookmarklet = data && typeof data.bookmarklet === 'string' ? data.bookmarklet : null
+    if (!bookmarklet) return
+    try {
+      await navigator.clipboard.writeText(bookmarklet)
+    } catch (err) {
+      setResults(prev => ({ ...prev, [key]: { data: null, error: `Could not copy to the clipboard: ${String(err)}` } }))
+    }
+  }
+
+  //----------------------------------------------------------------------------------------------
   //  clubDateParams — the ?group=akbc[&from_date&to_date] query string for the AKBC build
   //  steps, taken from the passed scrape result or the last stored one
   //----------------------------------------------------------------------------------------------
@@ -775,19 +836,17 @@ export default function PipelineTable() {
 
   //----------------------------------------------------------------------------------------------
   //  handleScrapeTracked / handleSessionsTracked / handleResultsTracked — run the three
-  //  tracked-player pipeline steps, each passing the shared pipelineToDate as ?to_date= when set
+  //  tracked-player pipeline steps. No To date: tracked players have no date filter — only
+  //  run_ids not already stored are fetched (user decision 2026-12-11).
   //----------------------------------------------------------------------------------------------
   function handleScrapeTracked() {
-    const url = pipelineToDate ? `/api/build/scrape-tracked?to_date=${pipelineToDate}` : '/api/build/scrape-tracked'
-    return run('scrape-tracked', url, async () => {})
+    return run('scrape-tracked', '/api/build/scrape-tracked', async () => {})
   }
   function handleSessionsTracked() {
-    const url = pipelineToDate ? `/api/build/sessions-nzb?group=tracked&to_date=${pipelineToDate}` : '/api/build/sessions-nzb?group=tracked'
-    return run('sessions-tracked', url, doRefreshSessions)
+    return run('sessions-tracked', '/api/build/sessions-nzb?group=tracked', doRefreshSessions)
   }
   function handleResultsTracked() {
-    const url = pipelineToDate ? `/api/build/results-nzb?group=tracked&to_date=${pipelineToDate}` : '/api/build/results-nzb?group=tracked'
-    return run('results-tracked', url, doRefreshResults)
+    return run('results-tracked', '/api/build/results-nzb?group=tracked', doRefreshResults)
   }
 
   //----------------------------------------------------------------------------------------------
@@ -800,41 +859,9 @@ export default function PipelineTable() {
   }
 
   //----------------------------------------------------------------------------------------------
-  //  handlePartners / handleRunFullCron — run the Build Partners step / the whole cron pipeline
+  //  handlePartners — runs the Build Partners step
   //----------------------------------------------------------------------------------------------
   function handlePartners()    { return run('partners', '/api/build/partners', doRefreshPartners) }
-
-  //----------------------------------------------------------------------------------------------
-  //  handleRunFullCron — fires every CRON_JOBS entry (verbatim from vercel.json) in order, one
-  //  POST at a time, mirroring exactly what Vercel schedules. Each job's empty ?to_date= /
-  //  ?fetch_timeout_ms= placeholders are filled from the Overview fields only when set (empty →
-  //  posted exactly as prod fires it). A failing job is recorded and the loop continues to the
-  //  next, since prod crons are independent.
-  //----------------------------------------------------------------------------------------------
-  async function handleRunFullCron() {
-    setFullCronStartedAt(Date.now())
-    setRunning('full-cron')
-    try {
-      for (let i = 0; i < CRON_JOBS.length; i++) {
-        const job = CRON_JOBS[i]
-        setCronProgress({ i: i + 1, n: CRON_JOBS.length, label: job.label })
-        const url = fillCronParams(job.path, pipelineToDate, cronFetchTimeoutSec)
-        try {
-          const res  = await fetch(url, { method: 'POST' })
-          const json = await res.json()
-          setResults(prev => ({ ...prev, [job.key]: res.ok ? { data: json, error: null } : { data: null, error: json.error ?? `HTTP ${res.status}` } }))
-        } catch (err) {
-          setResults(prev => ({ ...prev, [job.key]: { data: null, error: String(err) } }))
-        }
-        setRefreshKey(k => k + 1)
-      }
-    } finally {
-      setRunning(null)
-      setCronProgress(null)
-      await doRefreshAll()
-      setRefreshKey(k => k + 1)
-    }
-  }
 
   //----------------------------------------------------------------------------------------------
   //  fanGroupsToSubRows — fills the STATS_SUB_ROWS result cells from a stats route's
@@ -907,7 +934,17 @@ export default function PipelineTable() {
   //  and table structure lives in StepRow / StepTable, so all three render identically.
   //----------------------------------------------------------------------------------------------
   function akbcRows() {
-    const rc = results['scrape-club'], sc = results['sessions-club'], rr = results['results-club']
+    const rc = results['scrape-club'], sc = results['sessions-club'], rr = results['results-club'], imp = results['import-akbc'], bm = results['akbc-bookmarklet']
+    const bmKind = bm?.data?.from ? `gap-fill bookmark from ${String(bm.data.from)}` : 'bookmark'
+    const bmProcessed = bm?.data ? <span>Copied — {bmKind} for {String(bm.data.base)} ({n(bm.data.length as number)} chars)</span> : undefined
+    const akbcBookmarkletPath = bookmarkFromDate ? `/api/build/akbc-bookmarklet?from=${bookmarkFromDate}` : '/api/build/akbc-bookmarklet'
+    const bmFromInput = (
+      <span className='ml-2 inline-flex items-center gap-1 font-normal'>
+        <span className='text-gray-500'>Gap from:</span>
+        <MyInput type='date' value={bookmarkFromDate} onChange={e => setBookmarkFromDate(e.target.value)}
+          overrideClass='rounded border border-gray-300 px-1 py-0.5 text-xs h-auto md:h-auto' />
+      </span>
+    )
     return (
       <>
         <StepRow
@@ -961,20 +998,48 @@ export default function PipelineTable() {
           error={rr?.error ?? undefined}
           run={{ onClick: () => handleResultsClub(), disabled: anyRunning, active: running === 'results-club' }}
         />
+        <StepRow
+          num='1d.' label='Import saved page — AKBC'
+          help={<MyHelpStep
+            title='1d. Import saved page — AKBC'
+            input={['An AKBC club results search page saved from the browser (Ctrl+S, "Webpage, HTML only") — used while nzbridge\'s Cloudflare check blocks 1a\'s own fetch. Any date range: one page can cover several days.']}
+            processing={`Run opens a file picker. The page is parsed exactly as 1a parses its fetched page and written to ts1_sessions / ts2_results, then Build Sessions + Build Results run for the page's from–to dates. Logged as step 1 under the current run, with the next free batch number. A Cloudflare "Just a moment..." page or a page with no sessions is rejected with a message.`}
+            output={['ts1_sessions / ts2_results — as 1a', 'tse_sessions / tpa_partners / tre_results — as 1b and 1c']}
+            consumers={['Steps 3–5 (Finish tab) — run them after an import']}
+          />}
+          processed={imp?.data ? <span>{String(imp.data.from_date)}–{String(imp.data.to_date)}: {n(imp.data.run_ids as number)} sessions, {n(imp.data.pairs as number)} pairs, {n(imp.data.sessions as number)} built sessions, {n(imp.data.results as number)} built results</span> : undefined}
+          error={imp?.error ?? undefined}
+          run={{ onClick: handleChooseImportFile, disabled: anyRunning, active: running === 'import-akbc' }}
+        />
+        <StepRow
+          num='1e.' label='Browser bookmarklet — AKBC'
+          extra={bmFromInput}
+          help={<MyHelpStep
+            title='1e. Browser bookmarklet — AKBC'
+            input={[`Your own browser tab on ${NZB_ORIGIN} (Cloudflare lets your browser through), one day's AKBC search at a time`]}
+            processing={`Run copies a bookmark for THIS server (local or prod — copy it once from each, and name the bookmarks e.g. "RS7 AKBC → local" / "RS7 AKBC → prod"). Install: right-click the bookmarks bar → Add page / Add bookmark, paste the copied text as the URL. Use: open any ${NZB_ORIGIN} page, click the bookmark. It asks this server for the next missing AKBC day (last session date + 1, never past yesterday), fetches that day's search in your tab, and posts it to the same import as 1d — up to ${AKBC_BOOKMARKLET_MAX_DAYS} days per click, ${NZB_BOOKMARKLET_DELAY_MS / 1000} s between nzbridge fetches. The box at the top right of the nzbridge page lists the days up front and updates each as it goes. A day with no sessions is skipped. A busy day (the search hits nzbridge's 100-row limit) is searched again with "Exclude 0 Masterpoints" to find every session, then each session's own page is imported. Any other error stops it. Each import is logged as its own step 1 row. GAP FILL: the normal bookmark only goes forward from the latest stored AKBC day, so a missed stretch is never revisited. To load one, set "Gap from" to its first day and Run — this copies a gap-fill bookmark (save it separately, e.g. "RS7 AKBC gap → local"). Each click loads up to ${AKBC_BOOKMARKLET_MAX_DAYS} days from there, remembering in the nzbridge tab where it got to, until it reaches the normal start day, then says "gap filled". Sessions already stored are skipped. Then clear "Gap from" and use the normal bookmark again.`}
+            output={['ts1_sessions / ts2_results / tse_sessions / tpa_partners / tre_results — as 1d, one day per import']}
+            consumers={['Steps 3–5 (Finish tab) — run them after catching up']}
+          />}
+          processed={bmProcessed}
+          error={bm?.error ?? undefined}
+          run={{ onClick: () => handleCopyBookmarklet('akbc-bookmarklet', akbcBookmarkletPath), disabled: anyRunning, active: running === 'akbc-bookmarklet' }}
+        />
       </>
     )
   }
 
   function trackedRows() {
-    const st = results['scrape-tracked'], se = results['sessions-tracked'], re = results['results-tracked']
+    const st = results['scrape-tracked'], se = results['sessions-tracked'], re = results['results-tracked'], tbm = results['tracked-bookmarklet']
+    const tbmProcessed = tbm?.data ? <span>Copied — bookmark for {String(tbm.data.base)} ({n(tbm.data.length as number)} chars)</span> : undefined
     return (
       <>
         <StepRow
           num='2a.' label='Scrape Tracked Players'
           help={<MyHelpStep
             title='2a. Scrape Tracked Players'
-            input={["nzbridge.co.nz — each tracked player's full online-points history (no date range — NZB returns everything)"]}
-            processing="For each flagged player (pl_tracked = TRUE), fetches their full match history and finds every run_id not already in tse_sessions or ts1_sessions — so a session already built (e.g. by Scrape AKBC + Build Sessions, if that ran first) or already scraped in a previous run is never re-fetched, however many tracked players share it. Does not truncate ts1_sessions/ts2_results — adds to whatever's already staged. Writes exactly like Scrape AKBC otherwise."
+            input={["nzbridge.co.nz — each tracked player's online-points page (about the last year, a date on every row)"]}
+            processing="For each flagged player (pl_tracked = TRUE), fetches their online-points page and every session on it whose run_id is not already in tse_sessions or ts1_sessions — no date filter, so a run_id is never fetched twice however many tracked players share it. Does not truncate ts1_sessions/ts2_results — adds to whatever's already staged. Writes exactly like Scrape AKBC otherwise. Each player's Summary row shows how many sessions were on the page and how many were missing. Blocked by Cloudflare from the server — use 2e."
             output={['ts1_sessions — one row per newly-discovered session', 'ts2_results — one row per pair per session', 'tpl_players — new player rows created on demand']}
             consumers={['Step 2b Build Sessions — ts1_sessions → tse_sessions', 'Step 2c Build Results — ts2_results → tre_results']}
           />}
@@ -1007,6 +1072,19 @@ export default function PipelineTable() {
           processed={re?.data ? <span>{n(re.data.inserted as number)} inserted</span> : undefined}
           error={re?.error ?? undefined}
           run={{ onClick: () => handleResultsTracked(), disabled: anyRunning, active: running === 'results-tracked' }}
+        />
+        <StepRow
+          num='2e.' label='Browser bookmarklet — Tracked'
+          help={<MyHelpStep
+            title='2e. Browser bookmarklet — Tracked'
+            input={[`Your own browser tab on ${NZB_ORIGIN} (Cloudflare lets your browser through) — each tracked player's online-points page, then each missing session's page`]}
+            processing={`Run copies a bookmark for THIS server (name it e.g. "RS7 Tracked → local"). Install and use exactly like 1e. Each click is one batch: for every tracked player (by name) it fetches their online-points page, logs the player's Summary row (sessions on the page, how many missing — a run_id already in tse_sessions or ts1_sessions is skipped, no date filter), then fetches each missing session's page and imports it (built straight into tse_sessions / tre_results). At most ${TRACKED_BOOKMARKLET_MAX_SESSIONS} session pages per click, ${NZB_BOOKMARKLET_DELAY_MS / 1000} s between nzbridge fetches — the remaining players show "next click"; click again and it carries on (stored sessions drop out). The click's totals are logged as the batch's step 2 row.`}
+            output={['ts1_sessions / ts2_results / tse_sessions / tpa_partners / tre_results — one session per import', 'tpl_players — new player rows created on demand']}
+            consumers={['Steps 3–5 (Finish tab) — run them after catching up']}
+          />}
+          processed={tbmProcessed}
+          error={tbm?.error ?? undefined}
+          run={{ onClick: () => handleCopyBookmarklet('tracked-bookmarklet', '/api/build/tracked-bookmarklet'), disabled: anyRunning, active: running === 'tracked-bookmarklet' }}
         />
       </>
     )
@@ -1138,16 +1216,27 @@ export default function PipelineTable() {
   }
 
   const anyRunning = running !== null || runningAll !== null
+  const showClearToDate = pipelineToDate !== ''
+  const tabHelpText = TAB_HELP[activeTab]
+  const tabHelpTitle = `How to — ${TABS.find(t => t.id === activeTab)?.label ?? ''}`
+
+  //----------------------------------------------------------------------------------------------
+  //  handleClearToDate — empties the shared To date (the "clear" link next to it)
+  //----------------------------------------------------------------------------------------------
+  function handleClearToDate() {
+    setPipelineToDate('')
+  }
 
   return (
     <div className='space-y-4 relative'>
+      <input ref={importInputRef} type='file' onChange={handleImportFileChange} className='hidden' />
       <div className='flex items-center gap-1'>
-        <span className='text-xs text-gray-500'>To date (caps every step, all tabs):</span>
+        <span className='text-xs text-gray-500'>To date (caps AKBC — tracked players have no date filter):</span>
         <MyInput type='date' value={pipelineToDate} onChange={e => setPipelineToDate(e.target.value)}
           overrideClass='rounded border border-gray-300 px-1 py-0.5 text-xs h-auto md:h-auto' />
-        {pipelineToDate && (
-          <button type='button' onClick={() => setPipelineToDate('')}
-            className='text-xs text-blue-600 hover:text-blue-800 ml-1'>clear</button>
+        {showClearToDate && (
+          <MyButton type='button' onClick={handleClearToDate}
+            overrideClass='h-auto md:h-auto px-0 md:px-0 ml-1 text-xs text-blue-600 hover:text-blue-800 bg-transparent hover:bg-transparent'>clear</MyButton>
         )}
       </div>
       <div className='flex gap-0 border-b border-gray-200'>
@@ -1157,6 +1246,7 @@ export default function PipelineTable() {
           </MyTab>
         ))}
       </div>
+      <MyHelp key={activeTab} label='How to' title={tabHelpTitle} text={tabHelpText} panelClass={TAB_HELP_PANEL_CLASS} />
 
       {activeTab === 'overview' && (
       <>
@@ -1164,20 +1254,9 @@ export default function PipelineTable() {
         <MyButton onClick={handleStartRun} disabled={anyRunning} overrideClass={`h-auto md:h-auto px-1.5 py-0.5 leading-none font-medium ${running === 'start-run' ? 'bg-red-700 hover:bg-red-700 animate-pulse' : 'bg-red-500 hover:bg-red-600'}`}>
           {running === 'start-run' ? 'Running…' : 'Start Run'}
         </MyButton>
-        <MyButton onClick={handleRunFullCron} disabled={anyRunning} overrideClass={`h-auto md:h-auto px-1.5 py-0.5 leading-none font-medium ${running === 'full-cron' ? 'bg-red-700 hover:bg-red-700 animate-pulse' : 'bg-red-500 hover:bg-red-600'}`}>
-          {running === 'full-cron' ? 'Running…' : 'Run All Cron'}
-        </MyButton>
         {results['start-run']?.error && <p className='text-xs text-red-600'>{results['start-run'].error}</p>}
-        {CRON_JOBS.filter(j => results[j.key]?.error).map(j => (
-          <p key={j.key} className='text-xs text-red-600'>{j.label}: {results[j.key].error}</p>
-        ))}
       </div>
       <div className='flex items-center gap-4'>
-        <div className='flex items-center gap-1'>
-          <span className='text-xs text-gray-500'>Fetch timeout (s):</span>
-          <MyInput type='number' value={cronFetchTimeoutSec} onChange={e => setCronFetchTimeoutSec(e.target.value)}
-            overrideClass='rounded border border-gray-300 px-1 py-0.5 text-xs h-auto md:h-auto w-20' />
-        </div>
         {maxDates && (
           <div className='flex items-center gap-3 text-xs text-gray-600'>
             <span>MAX(se_date) — AKBC (106): <strong className='text-gray-800'>{maxDates.akbc ?? '—'}</strong></span>
@@ -1185,15 +1264,6 @@ export default function PipelineTable() {
           </div>
         )}
       </div>
-      {running === 'full-cron' && (
-        <div className='flex items-center gap-3 text-xs text-gray-600'>
-          <span className='animate-pulse font-medium'>Run in progress</span>
-          {cronProgress && <span>running {cronProgress.label} ({cronProgress.i}/{cronProgress.n})</span>}
-          {fullCronStartedAt !== null && <span>elapsed {formatElapsed(Date.now() - fullCronStartedAt)}</span>}
-          {stagingCounts && <span>ts1_sessions {stagingCounts.ts1_sessions.toLocaleString()}</span>}
-          {stagingCounts && <span>ts2_results {stagingCounts.ts2_results.toLocaleString()}</span>}
-        </div>
-      )}
       {renderScopeSummary('akbc')}
       {renderScopeSummary('tracked')}
       {renderScopeSummary('finish')}

@@ -71,6 +71,38 @@ export const SCRAPE_FALLBACK_LOOKBACK_DAYS = 30
 export const TRACKED_SCRAPE_BATCH_SIZE = 5
 
 //
+//  nzbridge.co.nz's origin — the base of every scrape URL, and the only origin allowed to call
+//  the AKBC bookmarklet routes (CORS)
+//
+export const NZB_ORIGIN = 'https://www.nzbridge.co.nz'
+
+//
+//  nzbridge's results search returns at most this many rows (on screen and in the Excel export).
+//  An imported page with this many rows may be cut off, so it is refused
+//
+export const NZB_SEARCH_ROW_CAP = 100
+
+//
+//  nzbridge bookmarklets (rows 1e AKBC, 2e Tracked): pause before every nzbridge fetch after
+//  the first; the most AKBC days per click; the most tracked session pages per click
+//
+export const NZB_BOOKMARKLET_DELAY_MS = 5_000
+export const AKBC_BOOKMARKLET_MAX_DAYS = 14
+export const TRACKED_BOOKMARKLET_MAX_SESSIONS = 200
+
+//
+//  Club names on nzbridge pages that Build Sessions stores under another name, so each
+//  club has one tcl_clubs row. nzbridge keeps the name a session was uploaded with:
+//  AKBC sessions uploaded before ~2026-11-20 say "Remuera Bowls & Bridge Inc" (older ones
+//  "Auckland"), later ones "RBB Auckland" — the name tcl_clubs holds for club 106 since
+//  the 2026-12-12 rename. Without this, an older AKBC session gets se_club_nzb NULL.
+//
+export const NZB_CLUB_NAME_ALIASES: Record<string, string> = {
+  'Auckland':                   'RBB Auckland',
+  'Remuera Bowls & Bridge Inc': 'RBB Auckland',
+}
+
+//
 //  MP percentage clamp bounds — a raw scraped score outside this range is treated as
 //  unreliable and clamped/reset. Used both at scrape time (normaliseScore) and again at
 //  build time (buildSteps.ts's SQL clamp on re_score)
@@ -116,11 +148,6 @@ export const PLAYER_SEARCH_ALL_LIMIT = 30
 //
 export const PIPELINE_RECENT_RUN_IDS_LIMIT = 10
 
-//
-//  How often (ms) the Pipeline page's Overview refreshes its Jobs summary while a full
-//  "Run All Cron" request is in flight, so the new run_id and each completing step show live
-//
-export const PIPELINE_RUN_POLL_MS = 2500
 
 //
 //  Earliest date the app's data begins — the min bound on every session/result date picker

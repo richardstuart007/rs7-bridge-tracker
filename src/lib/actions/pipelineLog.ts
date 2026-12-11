@@ -64,6 +64,32 @@ export async function resolvePipRunId(step: number, forceNewRun: boolean): Promi
 }
 
 //----------------------------------------------------------------------------------
+//  nextPipBatch — the next free pip_batch for one step of one run: MAX(pip_batch) + 1,
+//  or 1 when the step has no rows yet. Used by the 1d Import saved page step so each
+//  import gets its own Summary row instead of sharing a cron batch's number.
+//  Params:
+//    run_id — the pipeline run
+//    step   — the pipeline step (1 for the AKBC import)
+//  Returns: the batch number to log under
+//----------------------------------------------------------------------------------
+export async function nextPipBatch(run_id: number, step: number): Promise<number> {
+  const result = await table_query({
+    caller: 'pipelineLog/nextPipBatch',
+    table: 'tpip_pipelinelog',
+    query:  `SELECT COALESCE(MAX(pip_batch), 0) + 1 AS next_batch FROM tpip_pipelinelog WHERE pip_run_id = $1 AND pip_step = $2`,
+    params: [run_id, step],
+    skipCache: true
+  })
+  if (!result.ok) {
+    write_logging({ lg_functionname: 'nextPipBatch', lg_caller: 'pipelineLog/nextPipBatch', lg_msg: 'Failed to read next pip_batch: ' + result.error, lg_severity: 'E' })
+    throw new Error('nextPipBatch: failed to read next pip_batch: ' + result.error)
+  }
+  const rows = result.data as { next_batch: number }[]
+  const next_batch = Number(rows[0].next_batch)
+  return next_batch
+}
+
+//----------------------------------------------------------------------------------
 //  logPipelineStep — writes a single completion row once a step has finished running.
 //  `batch` is the AKBC / Tracked batch number and is always 1-indexed; an omitted
 //  `batch` defaults to 1 (steps 0/3/4/5 carry no URL batch param but still log

@@ -19,15 +19,17 @@ const ROUTE = 'build/scrape-tracked-batch'
 //  tracked list (per-player rows logged by scrapeTrackedPlayerSessions under
 //  pip_step 2 / pip_batch = the batch number, pip_sub_sub = the player), then Build
 //  Sessions + Build Results (skipLog). This route logs one combined step-2 row for the
-//  batch (pip_batch = batch, pip_sub_step NULL). `toDate` (UI test cap) and
-//  `fetchTimeoutMs` are forwarded to scrapeTrackedPlayerSessions. 500 on failure.
+//  batch (pip_batch = batch, pip_sub_step NULL). `fetchTimeoutMs` is forwarded to
+//  scrapeTrackedPlayerSessions. No To date: tracked players have no date filter —
+//  only run_ids not already stored are fetched (user decision 2026-12-11), so a ?to_date= on the
+//  URL (vercel.json carries an empty one) is ignored. 500 on failure.
 //----------------------------------------------------------------------------------
-async function run(batch: number, toDate?: string, fetchTimeoutMs?: number): Promise<NextResponse> {
-  await cronStart(ROUTE, { batch, to_date: toDate, fetch_timeout_ms: fetchTimeoutMs })
+async function run(batch: number, fetchTimeoutMs?: number): Promise<NextResponse> {
+  await cronStart(ROUTE, { batch, fetch_timeout_ms: fetchTimeoutMs })
   try {
     const run_id = await resolvePipRunId(2, false)
     const t0 = Date.now()
-    const scraped = await scrapeTrackedPlayerSessions(toDate, fetchTimeoutMs, batch)
+    const scraped = await scrapeTrackedPlayerSessions(fetchTimeoutMs, batch)
     const sessions = await buildSessionsFromStaging(false, undefined, undefined, 'tracked', true)
     const results  = await buildResultsFromStaging(false, undefined, undefined, 'tracked', true)
 
@@ -62,19 +64,19 @@ function checkCronAuth(request: NextRequest): NextResponse | null {
 }
 
 //----------------------------------------------------------------------------------
-//  params — [batch, to_date, fetch_timeout_ms] from the query string. batch is
-//  1-indexed (vercel.json runs ?batch=1 … ?batch=6), default 1; to_date /
-//  fetch_timeout_ms use `|| undefined` so the empty forms every vercel.json path
-//  carries read as unset (only a UI test run fills them).
+//  params — [batch, fetch_timeout_ms] from the query string. batch is 1-indexed
+//  (vercel.json runs ?batch=1 … ?batch=6), default 1; fetch_timeout_ms uses
+//  `|| undefined` so the empty form every vercel.json path carries reads as unset.
+//  to_date is no longer read (see run).
 //----------------------------------------------------------------------------------
-function params(request: NextRequest): [number, string | undefined, number | undefined] {
+function params(request: NextRequest): [number, number | undefined] {
   const q = request.nextUrl.searchParams
   const rawBatch = Number(q.get('batch'))
   const batch = Number.isInteger(rawBatch) && rawBatch >= 1 ? rawBatch : 1
-  const toDate = q.get('to_date') || undefined
   const rawTimeout = q.get('fetch_timeout_ms') || undefined
   const fetchTimeoutMs = rawTimeout != null ? Number(rawTimeout) : undefined
-  return [batch, toDate, fetchTimeoutMs]
+  const result: [number, number | undefined] = [batch, fetchTimeoutMs]
+  return result
 }
 
 //----------------------------------------------------------------------------------

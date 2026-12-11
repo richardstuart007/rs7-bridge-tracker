@@ -6,7 +6,7 @@ import { table_write } from 'rs7-shared/table_write'
 import { table_upsert } from 'rs7-shared/table_upsert'
 import { table_truncate } from 'rs7-shared/table_truncate'
 import { write_logging } from 'rs7-shared/write_logging'
-import { extractRunIds } from '@/src/lib/scrapeUtils'
+import { extractRunIds, parseDate } from '@/src/lib/scrapeUtils'
 import { logPipelineStep, resolvePipRunId } from '@/src/lib/actions/pipelineLog'
 
 //
@@ -26,16 +26,13 @@ import {
   MP_PERCENTAGE_MAX,
   VP_SCORE_SANITY_MAX,
   VP_SCORE_SANITY_RESET,
-  UNKNOWN_SCORE_TYPE
+  UNKNOWN_SCORE_TYPE,
+  NZB_ORIGIN,
+  NZB_SEARCH_ROW_CAP
 } from '@/src/lib/constants'
 
-const NZB_BASE = 'https://www.nzbridge.co.nz'
+const NZB_BASE = NZB_ORIGIN
 const UA = { 'User-Agent': 'Mozilla/5.0 (compatible; rs7-bridge-tracker-bot/1.0)' }
-
-const MONTH: Record<string, string> = {
-  Jan: '01', Feb: '02', Mar: '03', Apr: '04', May: '05', Jun: '06',
-  Jul: '07', Aug: '08', Sep: '09', Oct: '10', Nov: '11', Dec: '12'
-}
 
 export type ScrapeSessionsResult = {
   run_ids_new:     number
@@ -66,6 +63,51 @@ async function fetchWithTimeout(url: string, timeoutMs: number = FETCH_TIMEOUT_M
 }
 
 //----------------------------------------------------------------------------------
+//  logFetchError — writes one 'I' xlg_logging line for a failed nzbridge fetch, with
+//  enough detail to tell a Cloudflare block from a timeout or a network failure.
+//  Params:
+//    where   — the calling function name (lg_functionname)
+//    label   — what was being fetched (e.g. the day, run_id or player name)
+//    url     — the URL that was requested
+//    failure — the non-OK Response, or the error thrown by fetchWithTimeout
+//  Returns: nothing (the log write result is ignored)
+//----------------------------------------------------------------------------------
+async function logFetchError(where: string, label: string, url: string, failure: Response | unknown): Promise<void> {
+  let detail: string
+  if (failure instanceof Response) {
+    //
+    //  Non-OK response — status, server header, cf-ray presence and the page title
+    //  (Cloudflare's bot check answers 403 with the title "Just a moment...")
+    //
+    const server = failure.headers.get('server') ?? 'none'
+    const cfRay = failure.headers.get('cf-ray') ? 'yes' : 'no'
+    let title = 'none'
+    try {
+      const body = await failure.text()
+      const match = body.match(/<title[^>]*>([\s\S]*?)<\/title>/i)
+      title = match ? match[1].trim() : 'none'
+    } catch {
+      title = 'unreadable'
+    }
+    detail = `HTTP ${failure.status} · server ${server} · cf-ray ${cfRay} · title "${title}"`
+  } else {
+    //
+    //  Thrown error — AbortError is the fetchWithTimeout timeout; Node's "fetch failed"
+    //  TypeError carries the real reason (ECONNRESET, ENOTFOUND, ...) in err.cause
+    //
+    const err = failure as Error & { cause?: { code?: string; message?: string } }
+    const cause = err?.cause ? ` · cause ${err.cause.code ?? ''} ${err.cause.message ?? ''}`.trimEnd() : ''
+    detail = `${err?.name ?? 'Error'}: ${err?.message ?? String(failure)}${cause}`
+  }
+  await write_logging({
+    lg_functionname: where,
+    lg_caller: 'pipelineScrape/fetch',
+    lg_msg: `nzbridge fetch failed: ${label} — ${detail} · ${url}`,
+    lg_severity: 'I'
+  })
+}
+
+//----------------------------------------------------------------------------------
 //  datesInRange — every ISO (YYYY-MM-DD) date string from `from` to `to` inclusive
 //----------------------------------------------------------------------------------
 function datesInRange(from: string, to: string): string[] {
@@ -77,19 +119,6 @@ function datesInRange(from: string, to: string): string[] {
     cur.setDate(cur.getDate() + 1)
   }
   return dates
-}
-
-//----------------------------------------------------------------------------------
-//  parseDate — "D MMM YY(YY)" → ISO YYYY-MM-DD; null when the string doesn't match
-//  that shape or the month abbreviation is unknown. 2-digit years become 20xx
-//----------------------------------------------------------------------------------
-function parseDate(raw: string): string | null {
-  const m = raw.trim().match(/^(\d{1,2})\s+(\w{3})\s+(\d{2,4})$/)
-  if (!m) return null
-  const month = MONTH[m[2]]
-  if (!month) return null
-  const year = m[3].length === 2 ? `20${m[3]}` : m[3]
-  return `${year}-${month}-${m[1].padStart(2, '0')}`
 }
 
 //----------------------------------------------------------------------------------
@@ -380,18 +409,21 @@ async function persistSessionsFromPage(rowsByRunId: Map<number, ParsedRow[]>, to
 //----------------------------------------------------------------------------------
 async function scrapeRunId(run_id: number, fetchTimeoutMs?: number, toDate?: string): Promise<{ pairs: number; created: number }> {
   let response: Response
+  const url = `${NZB_BASE}/results.html?run_id=${run_id}`
   try {
-    response = await fetchWithTimeout(`${NZB_BASE}/results.html?run_id=${run_id}`, fetchTimeoutMs)
-  } catch {
+    response = await fetchWithTimeout(url, fetchTimeoutMs)
+  } catch (err) {
     //
     //  Timed out / network error on this one run_id — skip it (like a non-OK response)
     //  rather than failing the whole batch; a later run re-fetches it via batchCheckMissing
     //
     await trace('scrapeRunId', `run_id ${run_id} fetch failed/timed out — skipped`)
+    await logFetchError('scrapeRunId', `run_id ${run_id}`, url, err)
     return { pairs: 0, created: 0 }
   }
   if (!response.ok) {
     await trace('scrapeRunId', `run_id ${run_id} HTTP ${response.status} — skipped`)
+    await logFetchError('scrapeRunId', `run_id ${run_id}`, url, response)
     return { pairs: 0, created: 0 }
   }
 
@@ -516,12 +548,14 @@ export async function scrapeAkbcDay(day: string, fetchTimeoutMs?: number): Promi
   let res: Response
   try {
     res = await fetchWithTimeout(url, fetchTimeoutMs)
-  } catch {
+  } catch (err) {
     await trace('scrapeAkbcDay', `${day} — search fetch failed/timed out`)
+    await logFetchError('scrapeAkbcDay', `AKBC day ${day}`, url, err)
     return { run_ids: 0, pairs_total: 0, players_created: 0 }
   }
   if (!res.ok) {
     await trace('scrapeAkbcDay', `${day} — search HTTP ${res.status}`)
+    await logFetchError('scrapeAkbcDay', `AKBC day ${day}`, url, res)
     return { run_ids: 0, pairs_total: 0, players_created: 0 }
   }
 
@@ -530,6 +564,71 @@ export async function scrapeAkbcDay(day: string, fetchTimeoutMs?: number): Promi
   const { pairs_total, players_created } = await persistSessionsFromPage(rowsByRunId)
   await trace('scrapeAkbcDay', `${day} — done: ${rowsByRunId.size} sessions, ${pairs_total} pairs, ${players_created} new players`)
   return { run_ids: rowsByRunId.size, pairs_total, players_created }
+}
+
+//----------------------------------------------------------------------------------
+//  importAkbcPage — the saved-page counterpart of scrapeAkbcDay: takes the HTML of an
+//  AKBC club/date search page saved from a browser (nzbridge's Cloudflare check blocks
+//  server fetches) and writes ts1_sessions + ts2_results for every session on it via
+//  the same parsePage + persistSessionsFromPage. Caller builds for from_date–to_date.
+//  Params:
+//    html — the saved page's full HTML text
+//  Returns:
+//    from_date / to_date — earliest / latest session date on the page (null when none)
+//    run_ids             — sessions found on the page
+//    pairs_total         — ts2_results rows written
+//    players_created     — new tpl_players rows
+//    message             — why nothing was imported (Cloudflare page / no sessions / row
+//                          cap reached), else null
+//    empty               — true only when the page is a real results page with no sessions
+//                          (a day AKBC didn't play) — the bookmarklet skips such a day
+//    capped              — true when the page reached NZB_SEARCH_ROW_CAP (nothing written) —
+//                          the bookmarklet then switches to its busy-day path
+//  onlyRunId (optional param) — the page is one session's own page (/results.html?run_id=N,
+//    from a bookmarklet): only that run_id's rows are written, exactly as scrapeRunId does,
+//    and the row cap check is skipped (a session page isn't a capped search)
+//----------------------------------------------------------------------------------
+export async function importAkbcPage(html: string, onlyRunId?: number): Promise<{ from_date: string | null; to_date: string | null; run_ids: number; pairs_total: number; players_created: number; message: string | null; empty: boolean; capped: boolean }> {
+  const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)
+  const title = titleMatch ? titleMatch[1].trim() : ''
+  if (/just a moment/i.test(title)) {
+    const blocked = { from_date: null, to_date: null, run_ids: 0, pairs_total: 0, players_created: 0, empty: false, capped: false, message: 'This is the Cloudflare "Just a moment..." page, not the results — open the URL in the browser, wait for the results, then save again' }
+    await trace('importAkbcPage', blocked.message)
+    return blocked
+  }
+
+  const parsed = parsePage(html)
+  //
+  //  A session's own page: keep only that run_id, as scrapeRunId does
+  //
+  const rowsByRunId = onlyRunId !== undefined
+    ? new Map<number, ParsedRow[]>(parsed.has(onlyRunId) ? [[onlyRunId, parsed.get(onlyRunId) ?? []]] : [])
+    : parsed
+  const rows = [...rowsByRunId.values()].flat()
+  const dates = rows.map(r => r.date).filter((d): d is string => d !== null).sort()
+  if (rowsByRunId.size === 0 || dates.length === 0) {
+    const empty = { from_date: null, to_date: null, run_ids: 0, pairs_total: 0, players_created: 0, empty: true, capped: false, message: `No sessions found in the page (title "${title}") — it needs the results table with event links (save as "Webpage, HTML only")` }
+    await trace('importAkbcPage', empty.message)
+    return empty
+  }
+
+  //
+  //  nzbridge's search stops at NZB_SEARCH_ROW_CAP rows, newest first — a page that reaches it
+  //  may have its oldest day cut off, so nothing on it is written
+  //
+  if (onlyRunId === undefined && rows.length >= NZB_SEARCH_ROW_CAP) {
+    const capped = { from_date: null, to_date: null, run_ids: 0, pairs_total: 0, players_created: 0, empty: false, capped: true, message: `The page has ${rows.length} result rows — nzbridge stops at ${NZB_SEARCH_ROW_CAP}, so its oldest day may be cut off. Nothing imported: use a shorter date range` }
+    await trace('importAkbcPage', capped.message)
+    return capped
+  }
+
+  const from_date = dates[0]
+  const to_date = dates[dates.length - 1]
+  await trace('importAkbcPage', `${from_date}–${to_date} — parsed ${rowsByRunId.size} session(s): run_ids [${[...rowsByRunId.keys()].join(', ')}]`)
+  const { pairs_total, players_created } = await persistSessionsFromPage(rowsByRunId)
+  await trace('importAkbcPage', `${from_date}–${to_date} — done: ${rowsByRunId.size} sessions, ${pairs_total} pairs, ${players_created} new players`)
+  const result = { from_date, to_date, run_ids: rowsByRunId.size, pairs_total, players_created, message: null, empty: false, capped: false }
+  return result
 }
 
 //----------------------------------------------------------------------------------
@@ -559,10 +658,14 @@ export async function scrapeClubSessions(fromDateOverride?: string, toDateOverri
     let res: Response
     try {
       res = await fetchWithTimeout(url, fetchTimeoutMs)
-    } catch {
+    } catch (err) {
+      await logFetchError('scrapeClubSessions', `AKBC day ${day}`, url, err)
       continue
     }
-    if (!res.ok) continue
+    if (!res.ok) {
+      await logFetchError('scrapeClubSessions', `AKBC day ${day}`, url, res)
+      continue
+    }
     const { runIds } = extractRunIds(await res.text())
     const missing = await batchCheckMissing(runIds)
     missing.forEach(id => allMissingIds.add(id))
@@ -586,35 +689,21 @@ export async function scrapeClubSessions(fromDateOverride?: string, toDateOverri
 //  batchCheckMissing() to skip anything already in tse_sessions/ts1_sessions, so
 //  re-running this never re-fetches sessions already captured by a previous run
 //  (including this same session's Scrape AKBC step, once Build Sessions has run).
-//  toDateOverride (ISO YYYY-MM-DD) caps it: a discovered run_id whose session is dated
-//  after toDateOverride is fetched but not written (scrapeRunId skips it), since the
-//  online-points discovery yields run_ids with no date. `batch` (**1-indexed**) restricts
+//  No date filter (user decision 2026-12-11, replacing the earlier per-player last-date
+//  rule): every run_id on a player's online-points page (about the last year) goes to
+//  batchCheckMissing, and only run_ids not already stored are fetched. The player list and
+//  the per-player check are the shared getTrackedPlayers / findMissingTrackedRunIds, also
+//  used by the tracked bookmarklet (row 2e). `batch` (**1-indexed**) restricts
 //  it to one TRACKED_SCRAPE_BATCH_SIZE slice of the pl_name-ordered tracked list — the
 //  per-batch cron path (logs its per-player rows under pip_batch = the batch number,
 //  pip_sub_sub = the player, no summary row — the route writes that); undefined = every
 //  tracked player + a summary row (pip_batch 1 via the logPipelineStep default), as
 //  before (manual / localprod).
 //----------------------------------------------------------------------------------
-export async function scrapeTrackedPlayerSessions(toDateOverride?: string, fetchTimeoutMs?: number, batch?: number): Promise<ScrapeSessionsResult> {
+export async function scrapeTrackedPlayerSessions(fetchTimeoutMs?: number, batch?: number): Promise<ScrapeSessionsResult> {
   const t0 = Date.now()
   const run_id = await resolvePipRunId(2, false)
-
-  const sliceClause = batch != null
-    ? ` LIMIT ${TRACKED_SCRAPE_BATCH_SIZE} OFFSET ${(batch - 1) * TRACKED_SCRAPE_BATCH_SIZE}`
-    : ''
-
-  const flaggedResult = await table_query({
-    caller: 'pipelineScrape/flagged',
-    table: 'tpl_players',
-    query:  `SELECT pl_name, pl_nzb FROM tpl_players WHERE pl_tracked = TRUE AND pl_nzb > 0 ORDER BY pl_name ASC${sliceClause}`,
-    params: [],
-    skipCache: true
-  })
-  if (!flaggedResult.ok) {
-    write_logging({ lg_functionname: 'scrapeTrackedPlayerSessions', lg_caller: 'pipelineScrape/flagged', lg_msg: 'Failed to read tracked players: ' + flaggedResult.error, lg_severity: 'E' })
-    throw new Error('scrapeTrackedPlayerSessions: failed to read tracked players: ' + flaggedResult.error)
-  }
-  const flagged = flaggedResult.data as { pl_name: string; pl_nzb: number }[]
+  const flagged = await getTrackedPlayers(batch)
 
   await trace('scrapeTrackedPlayerSessions', `${batch != null ? `batch ${batch}` : 'all players'} — ${flagged.length} player(s): ${flagged.map(p => p.pl_name).join(', ')}`)
 
@@ -626,27 +715,28 @@ export async function scrapeTrackedPlayerSessions(toDateOverride?: string, fetch
     let res: Response
     try {
       res = await fetchWithTimeout(url, fetchTimeoutMs)
-    } catch {
+    } catch (err) {
       await trace('scrapeTrackedPlayerSessions', `${player.pl_name} — online-points fetch failed/timed out`)
+      await logFetchError('scrapeTrackedPlayerSessions', `${player.pl_name} online-points`, url, err)
       continue
     }
     if (!res.ok) {
       await trace('scrapeTrackedPlayerSessions', `${player.pl_name} — online-points HTTP ${res.status}`)
+      await logFetchError('scrapeTrackedPlayerSessions', `${player.pl_name} online-points`, url, res)
       continue
     }
-    const { runIds } = extractRunIds(await res.text())
-    const missing = await batchCheckMissing(runIds)
+    const { on_page, missing } = await findMissingTrackedRunIds(await res.text())
     missing.forEach(id => allMissingIds.add(id))
-    await trace('scrapeTrackedPlayerSessions', `${player.pl_name} — ${runIds.length} run_ids on page, ${missing.length} missing`)
+    await trace('scrapeTrackedPlayerSessions', `${player.pl_name} — ${on_page} run_ids on page, ${missing.length} missing`)
     await logPipelineStep({
       run_id, step: 2, batch: batch ?? 1, sub_sub: String(i + 1).padStart(2, '0'),
-      step_name: player.pl_name, output_recs: missing.length,
+      step_name: trackedPlayerStepName(player.pl_name, on_page, missing.length), output_recs: missing.length,
       duration_ms: Date.now() - tPlayer
     })
   }
 
   await trace('scrapeTrackedPlayerSessions', `${batch != null ? `batch ${batch}` : 'all'} — ${allMissingIds.size} unique missing run_ids to fetch`)
-  const runIdsResult = await scrapeRunIds(allMissingIds, fetchTimeoutMs, toDateOverride)
+  const runIdsResult = await scrapeRunIds(allMissingIds, fetchTimeoutMs)
 
   if (batch == null) {
     await logPipelineStep({
@@ -657,4 +747,87 @@ export async function scrapeTrackedPlayerSessions(toDateOverride?: string, fetch
   }
 
   return { run_ids_new: allMissingIds.size, pairs_total: runIdsResult.pairs_total, players_created: runIdsResult.players_created }
+}
+
+//----------------------------------------------------------------------------------
+//  getTrackedPlayers — the tracked players to scrape, in pl_name order. Shared by
+//  scrapeTrackedPlayerSessions and the tracked bookmarklet's /api/build/tracked-players.
+//  Params:
+//    batch — optional 1-indexed TRACKED_SCRAPE_BATCH_SIZE slice (cron path); omitted = all
+//  Returns: pl_plid, pl_name, pl_nzb per tracked player with an NZB number
+//----------------------------------------------------------------------------------
+export async function getTrackedPlayers(batch?: number): Promise<{ pl_plid: number; pl_name: string; pl_nzb: number }[]> {
+  const sliceClause = batch != null
+    ? ` LIMIT ${TRACKED_SCRAPE_BATCH_SIZE} OFFSET ${(batch - 1) * TRACKED_SCRAPE_BATCH_SIZE}`
+    : ''
+  const flaggedResult = await table_query({
+    caller: 'pipelineScrape/flagged',
+    table: 'tpl_players',
+    query:  `SELECT pl_plid, pl_name, pl_nzb
+               FROM tpl_players WHERE pl_tracked = TRUE AND pl_nzb > 0 ORDER BY pl_name ASC${sliceClause}`,
+    params: [],
+    skipCache: true
+  })
+  if (!flaggedResult.ok) {
+    write_logging({ lg_functionname: 'getTrackedPlayers', lg_caller: 'pipelineScrape/flagged', lg_msg: 'Failed to read tracked players: ' + flaggedResult.error, lg_severity: 'E' })
+    throw new Error('getTrackedPlayers: failed to read tracked players: ' + flaggedResult.error)
+  }
+  const players = flaggedResult.data as { pl_plid: number; pl_name: string; pl_nzb: number }[]
+  return players
+}
+
+//----------------------------------------------------------------------------------
+//  findMissingTrackedRunIds — the run_ids on a player's online-points page that are not
+//  stored yet (batchCheckMissing — no date filter). Shared by scrapeTrackedPlayerSessions
+//  and the tracked bookmarklet's /api/build/tracked-missing.
+//  Params:
+//    html — the player's online-points page
+//  Returns:
+//    on_page — run_ids found on the page
+//    missing — those not already in tse_sessions / ts1_sessions
+//----------------------------------------------------------------------------------
+export async function findMissingTrackedRunIds(html: string): Promise<{ on_page: number; missing: number[] }> {
+  const { runIds } = extractRunIds(html)
+  const missing = await batchCheckMissing(runIds)
+  const result = { on_page: runIds.length, missing }
+  return result
+}
+
+//----------------------------------------------------------------------------------
+//  checkTrackedPlayerPage — the tracked bookmarklet's per-player step: finds the missing
+//  run_ids on the player's online-points page and logs the same per-player step 2 row the
+//  cron scrape writes (pip_batch = the click's batch, pip_sub_sub = the player's index)
+//  Params:
+//    plid    — pl_plid of the tracked player
+//    html    — the player's online-points page, fetched by the browser
+//    batch   — the click's pip_batch (from /api/build/tracked-players)
+//    sub_sub — the player's 2-digit index within the click
+//  Returns: pl_name, on_page, missing (as findMissingTrackedRunIds)
+//----------------------------------------------------------------------------------
+export async function checkTrackedPlayerPage(plid: number, html: string, batch: number, sub_sub: string): Promise<{ pl_name: string; on_page: number; missing: number[] }> {
+  const t0 = Date.now()
+  const players = await getTrackedPlayers()
+  const player = players.find(p => p.pl_plid === plid)
+  if (!player) throw new Error(`checkTrackedPlayerPage: plid ${plid} is not a tracked player`)
+  const run_id = await resolvePipRunId(2, false)
+  const { on_page, missing } = await findMissingTrackedRunIds(html)
+  await trace('checkTrackedPlayerPage', `${player.pl_name} — ${on_page} run_ids on page, ${missing.length} missing`)
+  await logPipelineStep({
+    run_id, step: 2, batch, sub_sub,
+    step_name: trackedPlayerStepName(player.pl_name, on_page, missing.length), output_recs: missing.length,
+    duration_ms: Date.now() - t0
+  })
+  const result = { pl_name: player.pl_name, on_page, missing }
+  return result
+}
+
+//----------------------------------------------------------------------------------
+//  trackedPlayerStepName — the per-player tpip_pipelinelog step_name, shared by the cron
+//  scrape and the bookmarklet so both log the same text
+//  Params: name — pl_name; on_page / missing — the findMissingTrackedRunIds counts
+//  Returns: e.g. "Richard Stuart — 52 on page, 3 missing"
+//----------------------------------------------------------------------------------
+function trackedPlayerStepName(name: string, on_page: number, missing: number): string {
+  const stepName = `${name} — ${on_page} on page, ${missing} missing`
+  return stepName
 }

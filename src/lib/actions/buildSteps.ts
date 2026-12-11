@@ -3,10 +3,25 @@
 import { table_query } from 'rs7-shared/table_query'
 import { write_logging } from 'rs7-shared/write_logging'
 import { logPipelineStep, resolvePipRunId } from '@/src/lib/actions/pipelineLog'
-import { MP_PERCENTAGE_MIN, MP_PERCENTAGE_MAX, VP_SCORE_HARD_CAP, UNKNOWN_SCORE_TYPE, XIMP_SCORE_HARD_CAP } from '@/src/lib/constants'
+import { MP_PERCENTAGE_MIN, MP_PERCENTAGE_MAX, VP_SCORE_HARD_CAP, UNKNOWN_SCORE_TYPE, XIMP_SCORE_HARD_CAP, NZB_CLUB_NAME_ALIASES } from '@/src/lib/constants'
 
 export type BuildSessionsResult = { inserted: number; skipped: number; total: number }
 export type BuildResultsResult  = { inserted: number }
+
+//----------------------------------------------------------------------------------
+//  clubNameCaseSql — the SQL CASE that maps a club-name column through
+//  NZB_CLUB_NAME_ALIASES (names are SQL-quoted, ' doubled); any other name is kept
+//  Params:
+//    column — the column to map, e.g. 's1_club'
+//  Returns: `CASE <column> WHEN '<from>' THEN '<to>' ... ELSE <column> END`
+//----------------------------------------------------------------------------------
+function clubNameCaseSql(column: string): string {
+  const whens = Object.entries(NZB_CLUB_NAME_ALIASES)
+    .map(([from, to]) => `WHEN '${from.replace(/'/g, "''")}' THEN '${to.replace(/'/g, "''")}'`)
+    .join(' ')
+  const caseSql = `CASE ${column} ${whens} ELSE ${column} END`
+  return caseSql
+}
 
 //----------------------------------------------------------------------------------
 //  buildSessionsFromStaging — ts1_sessions → tse_sessions (skip existing). Optional
@@ -18,7 +33,8 @@ export type BuildResultsResult  = { inserted: number }
 //  Players) — since this one function logs for both batches. `skipLog` suppresses the
 //  tpip_pipelinelog row — the per-day / per-batch cron jobs log one combined row for
 //  the whole job instead, so this build shouldn't add its own. se_club_nzb is resolved
-//  per row by an EXACT match of the session's club name against tcl_clubs.cl_club (the
+//  per row by an EXACT match of the session's club name — after NZB_CLUB_NAME_ALIASES
+//  (2026-12-12: was a single 'Auckland' CASE) — against tcl_clubs.cl_club (the
 //  scrape already trims the name; the parser also collapses internal whitespace). A newly
 //  built session whose club has no tcl_clubs row keeps se_club_nzb NULL and gets a 'W'
 //  log line naming the club — an exact-match miss means an nzbridge label change or a new
@@ -37,7 +53,7 @@ export async function buildSessionsFromStaging(forceNewRun = false, fromDate?: s
     query: `WITH src AS (
               SELECT s1_run_id, s1_date, s1_score_type, s1_event_name,
                      s1_tournament, s1_event_type, s1_is_summary,
-                     CASE s1_club WHEN 'Auckland' THEN 'Remuera Bowls & Bridge Inc' ELSE s1_club END AS club_name
+                     ${clubNameCaseSql('s1_club')} AS club_name
               FROM ts1_sessions
               WHERE s1_date IS NOT NULL${dateFilter}
             )

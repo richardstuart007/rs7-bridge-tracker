@@ -338,17 +338,21 @@ export default function RankingsPageClient() {
   //  GroupToggle — the shared A / B / C / All tournament-group toggle
   //--------------------------------------------------------------------------------------------
   function GroupToggle() {
+    //
+    //  Each pill's group value and MyButton class, computed here rather than in the JSX
+    //
+    const groupPills = (['All', 'A', 'B', 'C'] as const).map(g => {
+      const val: Group = g === 'All' ? 'all' : g
+      const cls = `h-auto md:h-auto px-2 md:px-2 py-0.5 rounded-none text-xs ${group === val ? 'bg-blue-600 hover:bg-blue-600 text-white' : 'bg-white hover:bg-gray-50 text-gray-700'}`
+      return { g, val, cls }
+    })
     return (
       <div className={`flex justify-center rounded border border-gray-300 overflow-hidden text-xs ${WIDTH_TOURNAMENT_TYPE}`}>
-        {(['All', 'A', 'B', 'C'] as const).map(g => {
-          const val: Group = g === 'All' ? 'all' : g
-          return (
-            <button key={g} onClick={() => setGroup(val)}
-              className={`px-2 py-0.5 ${group === val ? 'bg-blue-600 text-white' : 'bg-white text-gray-700 hover:bg-gray-50'}`}>
-              {g}
-            </button>
-          )
-        })}
+        {groupPills.map(p => (
+          <MyButton key={p.g} onClick={() => setGroup(p.val)} overrideClass={p.cls}>
+            {p.g}
+          </MyButton>
+        ))}
       </div>
     )
   }

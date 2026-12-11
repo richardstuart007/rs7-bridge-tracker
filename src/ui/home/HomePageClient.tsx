@@ -37,6 +37,7 @@ import {
 import MyPaginationFooter from 'rs7-shared/MyPaginationFooter'
 import { MyHelpField } from 'rs7-shared/MyHelpField'
 import { MyButton } from 'rs7-shared/MyButton'
+import { MyToggle } from 'rs7-shared/MyToggle'
 import { MyInput } from 'rs7-shared/MyInput'
 import { MyTab } from 'rs7-shared/MyTab'
 import { useTabQueryState } from 'rs7-shared/useTabQueryState'
@@ -344,10 +345,10 @@ export default function HomePageClient() {
                       </td>
                       <td className='py-1 pr-1'>
                         <NumberFilterInput value={filter_nzb} onChange={setFilter_nzb} overrideClass={WIDTH_NZB} />
-                        <label className='flex items-center gap-1 mt-0.5 cursor-pointer text-xs text-gray-500 whitespace-nowrap'>
-                          <input type='checkbox' checked={filter_exclude_nzb0} onChange={e => setFilter_exclude_nzb0(e.target.checked)} />
+                        <span className='flex items-center gap-1 mt-0.5 text-xs text-gray-500 whitespace-nowrap'>
+                          <MyToggle inputName='filter_exclude_nzb0' inputValue={filter_exclude_nzb0} onChange={e => setFilter_exclude_nzb0(e.target.checked)} />
                           Excl. 0
-                        </label>
+                        </span>
                       </td>
                       <td className='py-1 pr-1'>
                         <RankSelect selected={filter_rank} onChange={setFilter_rank}
