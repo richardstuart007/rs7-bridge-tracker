@@ -14,10 +14,10 @@ const SESSIONS_TABLE = 'tse_sessions'
 export type SessionFilters = {
   dateFrom?:         string
   days?:             string[]
-  scoring?:          string[]
+  score_type?:       string[]
   name?:             string
   runId?:            string
-  clubs?:            string[]
+  club_nzb?:         number[]
   eventTypes?:       string[]
   summaryTypes?:     string[]
   tournamentTypes?:  string[]
@@ -28,10 +28,11 @@ export type SessionListRow = {
   se_run_id:       number
   se_date:         string
   se_day_of_week:  string
-  se_scoring:      string
-  se_name:         string
+  se_score_type:   string
+  se_event_name:   string
   se_tournament:   string
-  se_club:         string
+  se_club_nzb:     number
+  cl_club:         string   // the club name, looked up from tcl_clubs by se_club_nzb
   se_event_type:   string
   se_is_summary:   boolean | null
 }
@@ -48,12 +49,12 @@ function buildSessionFilters(f: SessionFilters): Filter[] {
   if (f.dateFrom) result.push({ column: 'se_date', operator: '>=', value: f.dateFrom })
   if (f.days && f.days.length > 0)
     result.push({ column: 'se_day_of_week', operator: 'IN', value: f.days })
-  if (f.scoring && f.scoring.length > 0)
-    result.push({ column: 'se_scoring', operator: 'IN', value: f.scoring })
-  if (f.name)    result.push({ column: 'se_name', operator: 'LIKE', value: f.name })
+  if (f.score_type && f.score_type.length > 0)
+    result.push({ column: 'se_score_type', operator: 'IN', value: f.score_type })
+  if (f.name)    result.push({ column: 'se_event_name', operator: 'LIKE', value: f.name })
   if (f.runId)   result.push({ column: 'se_run_id::text', operator: 'LIKE', value: f.runId })
-  if (f.clubs && f.clubs.length > 0)
-    result.push({ column: 'se_club', operator: 'IN', value: f.clubs })
+  if (f.club_nzb && f.club_nzb.length > 0)
+    result.push({ column: 'se_club_nzb', operator: 'IN', value: f.club_nzb })
   if (f.eventTypes && f.eventTypes.length > 0)
     result.push({ column: 'se_event_type', operator: 'IN', value: f.eventTypes })
   if (f.summaryTypes?.length === 1) {
@@ -66,9 +67,36 @@ function buildSessionFilters(f: SessionFilters): Filter[] {
 }
 
 //----------------------------------------------------------------------------------
+//  withDateText — the same rows with se_date as 'YYYY-MM-DD' text. se_date is a plain
+//  calendar date (the day played in NZ), but the pg driver returns it as a Date at the
+//  server's local midnight; turned into UTC, that is the day before on a NZ PC.
+//  Params: rows — tse_sessions rows as read from the database
+//  Returns: the rows with se_date as text
+//----------------------------------------------------------------------------------
+function withDateText(rows: any[]): any[] {
+  const dated = rows.map(r => ({ ...r, se_date: toDateText(r.se_date) }))
+  return dated
+}
+
+//----------------------------------------------------------------------------------
+//  toDateText — a database date as 'YYYY-MM-DD', read from its local day, month and
+//  year
+//  Params: value — a Date at local midnight, or text already starting 'YYYY-MM-DD'
+//  Returns: the date text
+//----------------------------------------------------------------------------------
+function toDateText(value: Date | string): string {
+  if (!(value instanceof Date)) return String(value).slice(0, 10)
+  const month = String(value.getMonth() + 1).padStart(2, '0')
+  const day = String(value.getDate()).padStart(2, '0')
+  const dateText = `${value.getFullYear()}-${month}-${day}`
+  return dateText
+}
+
+//----------------------------------------------------------------------------------
 //  getSessionsPaged — real server-side pagination for the Home page's Sessions tab.
 //  Returns only the current page's rows plus the total page count for the same filter
-//  set, instead of loading the whole table client-side.
+//  set, instead of loading the whole table client-side. Each row gets cl_club, the club
+//  name looked up from tcl_clubs by se_club_nzb ('' when the number has no tcl_clubs row).
 //----------------------------------------------------------------------------------
 export async function getSessionsPaged(
   page: number,
@@ -100,7 +128,15 @@ export async function getSessionsPaged(
     return { rows: [], totalPages: 0 }
   }
 
-  return { rows: rowsResult.data as SessionListRow[], totalPages: pagesResult.data }
+  //
+  //  fetchFiltered reads one table — add the club name from tcl_clubs by number
+  //
+  const clubsResult = await table_fetch({ caller: 'getSessionsPaged/clubs', table: 'tcl_clubs' })
+  const clubs = clubsResult.ok ? (clubsResult.data as { cl_club_nzb: number; cl_club: string }[]) : []
+  const clubByNzb = new Map(clubs.map(c => [c.cl_club_nzb, c.cl_club]))
+  const rows = (withDateText(rowsResult.data) as Omit<SessionListRow, 'cl_club'>[]).map(r => ({ ...r, cl_club: clubByNzb.get(r.se_club_nzb) ?? '' }))
+  const paged = { rows, totalPages: pagesResult.data }
+  return paged
 }
 
 //----------------------------------------------------------------------------------
@@ -118,7 +154,8 @@ export async function getRecentSessions(limit: number = 500) {
     write_logging({ lg_functionname: 'getRecentSessions', lg_caller: 'getRecentSessions', lg_msg: 'Failed to fetch recent sessions: ' + result.error, lg_severity: 'E' })
     return []
   }
-  return result.data
+  const rows = withDateText(result.data)
+  return rows
 }
 
 //----------------------------------------------------------------------------------
@@ -138,23 +175,29 @@ export async function getSessionsByYear(year: number | null) {
     write_logging({ lg_functionname: 'getSessionsByYear', lg_caller: 'getSessionsByYear', lg_msg: 'Failed to fetch sessions by year: ' + result.error, lg_severity: 'E' })
     return []
   }
-  return result.data
+  const rows = withDateText(result.data)
+  return rows
 }
 
 //----------------------------------------------------------------------------------
-//  getSessionById — the tse_sessions row for se_seid, or null
+//  getSessionById — the tse_sessions row for se_seid plus its club name cl_club (1:1
+//  join to tcl_clubs on se_club_nzb), or null
 //----------------------------------------------------------------------------------
 export async function getSessionById(seId: number) {
-  const result = await table_fetch({
+  const result = await table_query({
     caller: 'getSessionById',
-    table: SESSIONS_TABLE,
-    whereColumnValuePairs: [{ column: 'se_seid', value: seId }]
+    table: 'tse_sessions',
+    query: `SELECT * FROM tse_sessions
+            LEFT JOIN tcl_clubs ON cl_club_nzb = se_club_nzb
+            WHERE se_seid = $1`,
+    params: [seId]
   })
   if (!result.ok) {
     write_logging({ lg_functionname: 'getSessionById', lg_caller: 'getSessionById', lg_msg: 'Failed to fetch session by seid: ' + result.error, lg_severity: 'E' })
     return null
   }
-  return result.data[0] ?? null
+  const session = withDateText(result.data)[0] ?? null
+  return session
 }
 
 //----------------------------------------------------------------------------------
@@ -174,7 +217,7 @@ export async function sessionExistsByRunId(seRunId: number): Promise<boolean> {
 }
 
 //----------------------------------------------------------------------------------
-//  getSkippedRunIds — the subset of runIds whose tse_sessions row has se_scoring
+//  getSkippedRunIds — the subset of runIds whose tse_sessions row has se_score_type
 //  'VP' (i.e. was skipped as a VP session), as a Set
 //----------------------------------------------------------------------------------
 export async function getSkippedRunIds(runIds: number[]): Promise<Set<number>> {
@@ -183,7 +226,7 @@ export async function getSkippedRunIds(runIds: number[]): Promise<Set<number>> {
   const result = await table_query({
     caller: 'getSkippedRunIds',
     table: 'tse_sessions',
-    query: `SELECT se_run_id FROM tse_sessions WHERE se_run_id IN (${ph}) AND se_scoring = 'VP'`,
+    query: `SELECT se_run_id FROM tse_sessions WHERE se_run_id IN (${ph}) AND se_score_type = 'VP'`,
     params: runIds
   })
   if (!result.ok) {
@@ -248,7 +291,7 @@ export async function fixUnknownDays(): Promise<number> {
   }
   const rows = result.data
   for (const row of rows) {
-    const dayName = DAY_NAMES[new Date(row.se_date).getUTCDay()]
+    const dayName = DAY_NAMES[new Date(row.se_date).getDay()]
     const updateResult = await table_update({
       caller: 'fixUnknownDays',
       table: SESSIONS_TABLE,
@@ -280,8 +323,8 @@ export interface SessionCatalogueEntry {
   se_run_id: number
   se_date: string
   se_day_of_week: string
-  se_scoring: string
-  se_name: string
+  se_score_type: string
+  se_event_name: string
 }
 
 //----------------------------------------------------------------------------------
@@ -292,7 +335,7 @@ export async function getSessionCatalogueForYear(year: number): Promise<SessionC
   const result = await table_query({
     caller: 'getSessionCatalogueForYear',
     table: 'tse_sessions',
-    query: `SELECT se_seid, se_run_id, se_date::text, se_day_of_week, se_scoring, se_name
+    query: `SELECT se_seid, se_run_id, se_date::text, se_day_of_week, se_score_type, se_event_name
             FROM tse_sessions
             WHERE EXTRACT(YEAR FROM se_date) = $1
             ORDER BY se_date DESC`,

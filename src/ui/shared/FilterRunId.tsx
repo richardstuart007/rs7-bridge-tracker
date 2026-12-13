@@ -3,8 +3,8 @@
 //==============================================================================================
 //  1) DESCRIPTION
 //    FilterRunId — a partial-match filter for the NZB business run_id (se_run_id / s1_run_id),
-//    the externally-visible session identifier from nzbridge.co.nz. Distinct from FilterSeid,
-//    which filters the internal se_seid primary key.
+//    the externally-visible session identifier from nzbridge.co.nz (not the internal se_seid
+//    primary key).
 //
 //    Parameters:
 //      value         — current filter text

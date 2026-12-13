@@ -71,14 +71,14 @@ export async function POST(request: NextRequest) {
         const flaggedResult = await table_query({
           caller: 'scrape/nzb-by-flagged/flagged',
           table: 'tpl_players',
-          query: `SELECT pl_plid, pl_name, pl_nzb
+          query: `SELECT pl_plid, pl_name, pl_player_nzb
                   FROM tpl_players
-                  WHERE pl_tracked = TRUE AND pl_nzb > 0
+                  WHERE pl_tracked = TRUE AND pl_player_nzb > 0
                   ORDER BY pl_name ASC`,
           params: []
         })
         if (!flaggedResult.ok) throw new Error('scrape/nzb-by-flagged/flagged: ' + flaggedResult.error)
-        const flagged = flaggedResult.data as { pl_plid: number; pl_name: string; pl_nzb: number }[]
+        const flagged = flaggedResult.data as { pl_plid: number; pl_name: string; pl_player_nzb: number }[]
 
         if (flagged.length === 0) {
           send({ done: true, total_found: 0, total_missing: 0, pairs_inserted: 0, players_created: 0, skipped_rows: 0 })
@@ -89,9 +89,9 @@ export async function POST(request: NextRequest) {
         const allMissingIds = new Set<number>()
 
         for (const player of flagged) {
-          send({ player: player.pl_name, nzb: player.pl_nzb })
+          send({ player: player.pl_name, nzb: player.pl_player_nzb })
 
-          const url = `${NZB_BASE}/online-points.html?mpsr=1&mp_user=${player.pl_nzb}`
+          const url = `${NZB_BASE}/online-points.html?mpsr=1&mp_user=${player.pl_player_nzb}`
 
           const response = await fetch(url, {
             headers: { 'User-Agent': 'Mozilla/5.0 (compatible; rs7-bridge-tracker-bot/1.0)' }
@@ -366,7 +366,7 @@ function normaliseScore(value: number, type: 'PCT' | 'VP', isSummary = false): n
 
 //----------------------------------------------------------------------------------
 //  getOrCreatePlayer — returns the pl_plid for a whitespace-normalised name,
-//  inserting a tpl_players row (pl_nzb 0) when none exists; `created` says whether
+//  inserting a tpl_players row (pl_player_nzb 0) when none exists; `created` says whether
 //  a new row was made. Reselects after an ON CONFLICT no-op insert
 //----------------------------------------------------------------------------------
 async function getOrCreatePlayer(rawName: string): Promise<{ plid: number; created: boolean }> {
@@ -385,7 +385,7 @@ async function getOrCreatePlayer(rawName: string): Promise<{ plid: number; creat
   const insertedResult = await table_query({
     caller: 'scrape/nzb-by-flagged/create',
     table: 'tpl_players',
-    query: `INSERT INTO tpl_players (pl_name, pl_nzb)
+    query: `INSERT INTO tpl_players (pl_name, pl_player_nzb)
             VALUES ($1, 0) ON CONFLICT (pl_name) DO NOTHING RETURNING pl_plid`,
     params: [name]
   })

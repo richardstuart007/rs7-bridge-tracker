@@ -6,7 +6,7 @@
 //    header and inserting every pair into ts2_results (creating players as needed).
 //
 //    Parameters:
-//      request — JSON body { date_from, date_end, club_id? (default BRIDGE_CLUB_ID) }
+//      request — JSON body { date_from, date_end, club_id? (default AKBC_CLUB_NZB) }
 //
 //    Returns:
 //      a text/event-stream Response; per-day progress frames then a final { done: true, … }
@@ -18,7 +18,7 @@ import * as cheerio from 'cheerio'
 import { table_query } from 'rs7-shared/table_query'
 import { write_logging } from 'rs7-shared/write_logging'
 import {
-  BRIDGE_CLUB_ID,
+  AKBC_CLUB_NZB,
   MP_PERCENTAGE_MIN,
   MP_PERCENTAGE_MAX,
   VP_SCORE_SANITY_MAX,
@@ -49,7 +49,7 @@ export async function POST(request: NextRequest) {
     return new Response(JSON.stringify({ error: 'Invalid JSON body' }), { status: 400 })
   }
 
-  const { date_from, date_end, club_id = BRIDGE_CLUB_ID } = body
+  const { date_from, date_end, club_id = AKBC_CLUB_NZB } = body
   if (!date_from || !date_end) {
     return new Response(JSON.stringify({ error: 'date_from and date_end are required' }), { status: 400 })
   }
@@ -352,7 +352,7 @@ function normaliseScore(value: number, type: 'PCT' | 'VP', isSummary = false): n
 
 //----------------------------------------------------------------------------------
 //  getOrCreatePlayer — returns the pl_plid for a whitespace-normalised name,
-//  inserting a tpl_players row (pl_nzb 0) when none exists; `created` says whether
+//  inserting a tpl_players row (pl_player_nzb 0) when none exists; `created` says whether
 //  a new row was made. Reselects after an ON CONFLICT no-op insert
 //----------------------------------------------------------------------------------
 async function getOrCreatePlayer(rawName: string): Promise<{ plid: number; created: boolean }> {
@@ -371,7 +371,7 @@ async function getOrCreatePlayer(rawName: string): Promise<{ plid: number; creat
   const insertedResult = await table_query({
     caller: 'scrape/nzb-by-date/create',
     table: 'tpl_players',
-    query: `INSERT INTO tpl_players (pl_name, pl_nzb)
+    query: `INSERT INTO tpl_players (pl_name, pl_player_nzb)
             VALUES ($1, 0) ON CONFLICT (pl_name) DO NOTHING RETURNING pl_plid`,
     params: [name]
   })

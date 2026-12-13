@@ -289,7 +289,7 @@ function normaliseScore(value: number, type: 'PCT' | 'VP', isSummary = false): n
 
 //----------------------------------------------------------------------------------
 //  getOrCreatePlayer — returns the pl_plid for a whitespace-normalised name,
-//  inserting a tpl_players row (pl_nzb 0) when none exists; `created` says whether
+//  inserting a tpl_players row (pl_player_nzb 0) when none exists; `created` says whether
 //  a new row was made. Reselects after an ON CONFLICT no-op insert
 //----------------------------------------------------------------------------------
 async function getOrCreatePlayer(rawName: string): Promise<{ plid: number; created: boolean }> {
@@ -308,7 +308,7 @@ async function getOrCreatePlayer(rawName: string): Promise<{ plid: number; creat
   const insertedResult = await table_query({
     caller: 'scrape/nzb-by-runid/create',
     table: 'tpl_players',
-    query: `INSERT INTO tpl_players (pl_name, pl_nzb)
+    query: `INSERT INTO tpl_players (pl_name, pl_player_nzb)
             VALUES ($1, 0) ON CONFLICT (pl_name) DO NOTHING RETURNING pl_plid`,
     params: [name]
   })

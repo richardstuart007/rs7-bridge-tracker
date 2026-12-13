@@ -1,8 +1,8 @@
-﻿//==============================================================================================
+//==============================================================================================
 //  1) DESCRIPTION
 //    GET — /api/sessions/[id]/results route handler. Returns every pair result for the session
 //    id in the path, each row oriented so the lower NZ number is the primary player and the
-//    other is the partner, ordered by re_score DESC.
+//    other is the partner, ordered by re_score_value DESC.
 //
 //    Parameters:
 //      _request — unused
@@ -14,6 +14,8 @@
 //  3) CHANGE HISTORY
 //    2026-12-10 — returns the rows array again (table_query's { ok, data, error } wrapper was
 //                 being sent as-is); a failed query now returns 500 { error }
+//    2026-12-12 — data dictionary: re_score → re_score_value; pl_nzb1/2 → pl_player_nzb1/2,
+//                 partner_nzb → partner_player_nzb
 //==============================================================================================
 
 import { NextRequest, NextResponse } from 'next/server'
@@ -41,17 +43,17 @@ export async function GET(
       query: `
         WITH ranked AS (
           SELECT
-            re_score,
+            re_score_value,
             pa_plid1,
             pa_plid2,
             p1.pl_name       AS pl_name1,
             p2.pl_name       AS pl_name2,
-            COALESCE(p1.pl_nzb, 0) AS pl_nzb1,
-            COALESCE(p2.pl_nzb, 0) AS pl_nzb2,
-            CASE WHEN COALESCE(p1.pl_nzb, 0) = 0 THEN 2147483647
-                 ELSE p1.pl_nzb END AS sort1,
-            CASE WHEN COALESCE(p2.pl_nzb, 0) = 0 THEN 2147483647
-                 ELSE p2.pl_nzb END AS sort2
+            COALESCE(p1.pl_player_nzb, 0) AS pl_player_nzb1,
+            COALESCE(p2.pl_player_nzb, 0) AS pl_player_nzb2,
+            CASE WHEN COALESCE(p1.pl_player_nzb, 0) = 0 THEN 2147483647
+                 ELSE p1.pl_player_nzb END AS sort1,
+            CASE WHEN COALESCE(p2.pl_player_nzb, 0) = 0 THEN 2147483647
+                 ELSE p2.pl_player_nzb END AS sort2
           FROM tre_results
           JOIN tpa_partners ON pa_paid = re_paid
           JOIN tpl_players p1 ON p1.pl_plid = pa_plid1
@@ -59,15 +61,15 @@ export async function GET(
           WHERE re_seid = $1
         )
         SELECT
-          re_score,
+          re_score_value,
           CASE WHEN sort1 <= sort2 THEN pa_plid1 ELSE pa_plid2 END AS plid,
           CASE WHEN sort1 <= sort2 THEN pl_name1 ELSE pl_name2 END AS pl_name,
-          CASE WHEN sort1 <= sort2 THEN pl_nzb1 ELSE pl_nzb2 END AS pl_nzb,
+          CASE WHEN sort1 <= sort2 THEN pl_player_nzb1 ELSE pl_player_nzb2 END AS pl_player_nzb,
           CASE WHEN sort1 <= sort2 THEN pa_plid2 ELSE pa_plid1 END AS partner_plid,
           CASE WHEN sort1 <= sort2 THEN pl_name2 ELSE pl_name1 END AS partner_name,
-          CASE WHEN sort1 <= sort2 THEN pl_nzb2 ELSE pl_nzb1 END AS partner_nzb
+          CASE WHEN sort1 <= sort2 THEN pl_player_nzb2 ELSE pl_player_nzb1 END AS partner_player_nzb
         FROM ranked
-        ORDER BY re_score DESC NULLS LAST
+        ORDER BY re_score_value DESC NULLS LAST
       `,
       params: [seId]
     })

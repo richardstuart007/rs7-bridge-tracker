@@ -5,20 +5,20 @@ import { write_logging } from 'rs7-shared/write_logging'
 
 //----------------------------------------------------------------------------------
 //  getResultsBySeid — tre_results for one session (re_seid), resolved to player +
-//  partner names, ordered by re_score DESC
+//  partner names, ordered by re_score_value DESC
 //----------------------------------------------------------------------------------
 export async function getResultsBySeid(seid: number) {
   const result = await table_query({
     caller: 'build-viewer/resultsBySeid',
     table: 'tre_results',
     query: `SELECT p1.pl_name AS pl_name, p2.pl_name AS partner_pl_name,
-                   re_score
+                   re_score_value
             FROM tre_results
             JOIN tpa_partners ON pa_paid = re_paid
             JOIN tpl_players p1 ON p1.pl_plid = pa_plid1
             JOIN tpl_players p2 ON p2.pl_plid = pa_plid2
             WHERE re_seid = $1
-            ORDER BY re_score DESC`,
+            ORDER BY re_score_value DESC`,
     params: [seid]
   })
   if (!result.ok) {
@@ -38,7 +38,7 @@ export async function getAllResults() {
     table: 'tre_results',
     query: `SELECT re_reid, re_seid,
                    p1.pl_name AS pl_name1, p2.pl_name AS pl_name2, re_paid,
-                   re_score
+                   re_score_value
             FROM tre_results
             LEFT JOIN tpa_partners ON pa_paid = re_paid
             LEFT JOIN tpl_players p1 ON p1.pl_plid = pa_plid1
@@ -84,10 +84,10 @@ export async function getAllPlayerStats() {
   const result = await table_query({
     caller: 'build-viewer/allPlayerStats',
     table: 'ta1_player_stats',
-    query: `SELECT pl_name, a1_plid, a1_group, a1_scoring, a1_sessions, a1_avg, a1_stddev
+    query: `SELECT pl_name, a1_plid, a1_group, a1_score_type, a1_sessions, a1_score_avg, a1_score_stddev
             FROM ta1_player_stats
             LEFT JOIN tpl_players ON pl_plid = a1_plid
-            ORDER BY a1_plid, a1_group, a1_scoring`,
+            ORDER BY a1_plid, a1_group, a1_score_type`,
     params: []
   })
   if (!result.ok) {
@@ -106,12 +106,12 @@ export async function getAllPartnerStats() {
     caller: 'build-viewer/allPartnerStats',
     table: 'ta2_partner_stats',
     query: `SELECT p1.pl_name AS pl_name1, p2.pl_name AS pl_name2, a2_paid,
-                   a2_group, a2_scoring, a2_sessions, a2_avg, a2_stddev
+                   a2_group, a2_score_type, a2_sessions, a2_score_avg, a2_score_stddev
             FROM ta2_partner_stats
             LEFT JOIN tpa_partners ON pa_paid = a2_paid
             LEFT JOIN tpl_players p1 ON p1.pl_plid = pa_plid1
             LEFT JOIN tpl_players p2 ON p2.pl_plid = pa_plid2
-            ORDER BY a2_paid, a2_group, a2_scoring`,
+            ORDER BY a2_paid, a2_group, a2_score_type`,
     params: []
   })
   if (!result.ok) {

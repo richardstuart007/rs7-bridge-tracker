@@ -2,15 +2,24 @@
 
 //==============================================================================================
 //  1) DESCRIPTION
-//    HomePageClient — the home page's three-tab UI (Players / Sessions / Rankings). Players and
-//    Sessions each server-paginate (debounced) with a full filter row above their columns;
+//    HomePageClient — the home page's four-tab UI (Home / Players / Sessions / Rankings). Home
+//    is HomeStart (player search, My players, latest sessions). Players and Sessions each
+//    server-paginate (debounced) with a full filter row above their columns;
 //    filter + page state is mirrored to sessionStorage and restored on mount. Rankings embeds
 //    RankingsPageClient.
 //
 //  2) NOTES
 //    Multi-select filters that load their options asynchronously (rank/grade/club) restore
 //    their saved selection inside their own onOptionsLoaded callbacks, once the option list is
-//    known.
+//    known. The club filters hold club numbers (cl_club_nzb), labelled by name.
+//
+//    Players, Sessions and Rankings load when their tab is first opened, then stay loaded.
+//
+//  3) CHANGE HISTORY
+//    2026-12-12 — club by number: club filters hold cl_club_nzb (sent as ?club_nzb= / club_nzb),
+//                 the club column shows cl_club; data dictionary names (player_nzb, score_type)
+//    2026-12-13 — Home tab added and opened first; the other tabs load on first opening; the
+//                 Tracked column and filter became the My players star
 //==============================================================================================
 
 import { useState, useEffect, useRef } from 'react'
@@ -20,10 +29,10 @@ import { ClubSelect, GradeSelect, RankSelect, StringMultiSelect } from '@/src/ui
 import { TableEmptyRow } from '@/src/ui/shared/TableEmptyRow'
 import { NumberFilterInput } from '@/src/ui/shared/NumberFilterInput'
 import { FilterName } from '@/src/ui/shared/FilterName'
-import { FilterTracked } from '@/src/ui/shared/FilterTracked'
+import { MyPlayerStar } from '@/src/ui/shared/MyPlayerStar'
 import { FilterDate } from '@/src/ui/shared/FilterDate'
 import { FilterRunId } from '@/src/ui/shared/FilterRunId'
-import { ScoringTypeMultiSelect } from '@/src/ui/shared/ScoringTypeSelects'
+import { ScoreTypeMultiSelect } from '@/src/ui/shared/ScoreTypeSelects'
 import { SummaryTypeMultiSelect } from '@/src/ui/shared/SummaryTypeSelects'
 import { saveBackNav } from 'rs7-shared/useBackNav'
 import { isSelectionFiltering, SELECTION_ALL, serializeSelection } from 'rs7-shared/isSelectionFiltering'
@@ -31,7 +40,7 @@ import {
   BACK_KEY, ROWS_PER_PAGE, FILTER_DEBOUNCE_MS, TABLE_MIN_HEIGHT_PX,
   WIDTH_DAY_OF_WEEK, WIDTH_TOURNAMENT_TYPE, WIDTH_TOURNAMENT_NAME,
   WIDTH_NZB, WIDTH_RANK, WIDTH_GRADE, WIDTH_CLUB, WIDTH_RATING_MIN, WIDTH_A_POINTS_MIN,
-  WIDTH_SESSIONS_MIN, WIDTH_TRACKED, WIDTH_NAME, WIDTH_DATE, WIDTH_IS_SUMMARY, WIDTH_SCORING, WIDTH_RUN_ID,
+  WIDTH_SESSIONS_MIN, WIDTH_MY_PLAYER, WIDTH_NAME, WIDTH_DATE, WIDTH_IS_SUMMARY, WIDTH_SCORING, WIDTH_RUN_ID,
   SCORING_TYPES, SUMMARY_TYPES, DAYS_OF_WEEK, SESSION_STORAGE_PREFIX
 } from '@/src/lib/constants'
 import MyPaginationFooter from 'rs7-shared/MyPaginationFooter'
@@ -42,19 +51,20 @@ import { MyInput } from 'rs7-shared/MyInput'
 import { MyTab } from 'rs7-shared/MyTab'
 import { useTabQueryState } from 'rs7-shared/useTabQueryState'
 import RankingsPageClient from '@/src/ui/rankings/RankingsPageClient'
+import { HomeStart } from '@/src/ui/home/HomeStart'
 
 interface PlayerRow {
   pl_plid: number
-  pl_nzb: number | null
+  pl_player_nzb: number | null
   pl_name: string
   pl_rank: string
   pl_grade: string
-  pl_club: string
+  pl_club_nzb: number
+  cl_club: string | null
   pl_rating: number
   pl_a_points: number
   a1_sessions: number
   a1_avg_pct: number
-  pl_tracked: boolean
 }
 
 const TOURNAMENT_TYPES = ['A', 'B', 'C']
@@ -76,7 +86,11 @@ export default function HomePageClient() {
   const restoredRef    = useRef(false)
   const savedRef        = useRef<Record<string, unknown> | null>(null)
 
-  const [activeTab, setActiveTab] = useTabQueryState('tab', 'players')
+  const [activeTab, setActiveTab] = useTabQueryState('tab', 'home')
+  const [openedTabs, setOpenedTabs] = useState<Set<string>>(new Set())
+  const playersOpened  = openedTabs.has('players')
+  const sessionsOpened = openedTabs.has('sessions')
+  const rankingsOpened = openedTabs.has('rankings')
 
   // ── Option counts for filter comparisons (populated via onOptionsLoaded callbacks) ──
   const [fTournamentTypes, setFTournamentTypes] = useState<Set<string>>(new Set(TOURNAMENT_TYPES))
@@ -96,14 +110,13 @@ export default function HomePageClient() {
 
   // Player filters
   const [filter_pl_name,      setFilter_pl_name]      = useState('')
-  const [filter_nzb,        setFilter_nzb]        = useState('')
+  const [filter_player_nzb,        setFilter_player_nzb]        = useState('')
   const [filter_rank,     setFilter_rank]     = useState<Set<string>>(new Set())
   const [filter_grade,    setFilter_grade]    = useState<Set<string>>(new Set())
-  const [filter_pl_club,     setFilter_pl_club]     = useState<Set<string>>(new Set())
+  const [filter_pl_club_nzb,     setFilter_pl_club_nzb]     = useState<Set<string>>(new Set())
   const [filter_rating_min, setFilter_rating_min] = useState('')
   const [filter_a_points_min,      setFilter_a_points_min]      = useState('')
   const [filter_sessions_min,   setFilter_sessions_min]   = useState('')
-  const [filter_tracked,   setFilter_tracked]   = useState(false)
   const [filter_exclude_nzb0, setFilter_exclude_nzb0] = useState(true)
 
   // ── Sessions ──
@@ -112,14 +125,19 @@ export default function HomePageClient() {
   const [filter_run_id,               setFilter_run_id]               = useState('')
   const [filter_date_from,            setFilter_date_from]            = useState('')
   const [filter_day_of_week,               setFilter_day_of_week]               = useState<Set<string>>(new Set(DAYS_OF_WEEK))
-  const [filter_scoring,       setFilter_scoring]       = useState<Set<string>>(new Set(SCORING_TYPES))
-  const [filter_se_name,      setFilter_se_name]      = useState('')
-  const [filter_se_club,          setFilter_se_club]          = useState<Set<string>>(new Set())
+  const [filter_score_type,       setFilter_score_type]       = useState<Set<string>>(new Set(SCORING_TYPES))
+  const [filter_se_event_name,      setFilter_se_event_name]      = useState('')
+  const [filter_se_club_nzb,          setFilter_se_club_nzb]          = useState<Set<string>>(new Set())
   const [filter_is_summary,       setFilter_is_summary]       = useState<Set<string>>(new Set(SUMMARY_TYPES))
   const [sessionPage,         setSessionPage]         = useState(1)
   const [sessionItemsPerPage, setSessionItemsPerPage] = useState(ROWS_PER_PAGE)
   const [loadingSessions,     setLoadingSessions]     = useState(true)
   const [hasLoadedSessionsOnce, setHasLoadedSessionsOnce] = useState(false)
+
+  // ── Remember each tab once opened, so it loads then and not before ──
+  useEffect(() => {
+    setOpenedTabs(prev => new Set(prev).add(activeTab))
+  }, [activeTab])
 
   // ── Restore from sessionStorage on mount ──
   useEffect(() => {
@@ -127,13 +145,12 @@ export default function HomePageClient() {
     savedRef.current = s
     if (s) {
       if (s.filter_pl_name)              setFilter_pl_name(s.filter_pl_name)
-      if (s.filter_nzb)                setFilter_nzb(s.filter_nzb)
-      // filter_rank/filter_grade/filter_pl_club are restored inside their own onOptionsLoaded callbacks below,
+      if (s.filter_player_nzb)                setFilter_player_nzb(s.filter_player_nzb)
+      // filter_rank/filter_grade/filter_pl_club_nzb are restored inside their own onOptionsLoaded callbacks below,
       // once the full option list is known (same pattern as PlayerPageClient.tsx)
       if (s.filter_rating_min)         setFilter_rating_min(s.filter_rating_min)
       if (s.filter_a_points_min)              setFilter_a_points_min(s.filter_a_points_min)
       if (s.filter_sessions_min)                    setFilter_sessions_min(s.filter_sessions_min)
-      if (s.filter_tracked)                    setFilter_tracked(s.filter_tracked)
       if (s.filter_exclude_nzb0 !== undefined)   setFilter_exclude_nzb0(s.filter_exclude_nzb0)
       if (s.playerPage)                  setPlayerPage(s.playerPage)
       if (s.playerItemsPerPage)          setPlayerItemsPerPage(s.playerItemsPerPage)
@@ -144,11 +161,11 @@ export default function HomePageClient() {
         const valid = s.filter_day_of_week.filter((d: string) => DAYS_OF_WEEK.includes(d))
         if (valid.length > 0) setFilter_day_of_week(new Set(valid))
       }
-      if (Array.isArray(s.filter_scoring) && s.filter_scoring.length) {
-        const valid = s.filter_scoring.filter((v: string) => (SCORING_TYPES as readonly string[]).includes(v))
-        if (valid.length > 0) setFilter_scoring(new Set(valid))
+      if (Array.isArray(s.filter_score_type) && s.filter_score_type.length) {
+        const valid = s.filter_score_type.filter((v: string) => (SCORING_TYPES as readonly string[]).includes(v))
+        if (valid.length > 0) setFilter_score_type(new Set(valid))
       }
-      if (s.filter_se_name !== undefined) setFilter_se_name(s.filter_se_name)
+      if (s.filter_se_event_name !== undefined) setFilter_se_event_name(s.filter_se_event_name)
       if (Array.isArray(s.filter_is_summary) && s.filter_is_summary.length) {
         const valid = s.filter_is_summary.filter((v: string) => (SUMMARY_TYPES as readonly string[]).includes(v))
         if (valid.length > 0) setFilter_is_summary(new Set(valid))
@@ -162,40 +179,36 @@ export default function HomePageClient() {
   // ── Save to sessionStorage whenever state changes (after restore) ──
   useEffect(() => {
     if (!restoredRef.current) return
+    //
+    //  A multi-select whose tab hasn't been opened has no options yet — keep its saved value
+    //
     try {
       sessionStorage.setItem(SESSION_KEY, JSON.stringify({
-        filter_pl_name, filter_nzb, filter_tracked, filter_exclude_nzb0,
-        filter_rank: serializeSelection([...filter_rank], rankOptions.length),
-        filter_grade: serializeSelection([...filter_grade], gradeOptions.length),
-        filter_pl_club: serializeSelection([...filter_pl_club], clubOptions.length),
+        filter_pl_name, filter_player_nzb, filter_exclude_nzb0,
+        filter_rank: rankOptions.length > 0 ? serializeSelection([...filter_rank], rankOptions.length) : savedRef.current?.filter_rank,
+        filter_grade: gradeOptions.length > 0 ? serializeSelection([...filter_grade], gradeOptions.length) : savedRef.current?.filter_grade,
+        filter_pl_club_nzb: clubOptions.length > 0 ? serializeSelection([...filter_pl_club_nzb], clubOptions.length) : savedRef.current?.filter_pl_club_nzb,
         filter_rating_min, filter_a_points_min, filter_sessions_min,
         playerPage, playerItemsPerPage,
         filter_run_id, filter_date_from,
         filter_day_of_week: serializeSelection([...filter_day_of_week], DAYS_OF_WEEK.length),
-        filter_scoring: serializeSelection([...filter_scoring], SCORING_TYPES.length),
-        filter_se_name,
-        filter_se_club: serializeSelection([...filter_se_club], sessClubOptions.length),
+        filter_score_type: serializeSelection([...filter_score_type], SCORING_TYPES.length),
+        filter_se_event_name,
+        filter_se_club_nzb: sessClubOptions.length > 0 ? serializeSelection([...filter_se_club_nzb], sessClubOptions.length) : savedRef.current?.filter_se_club_nzb,
         filter_is_summary: serializeSelection([...filter_is_summary], SUMMARY_TYPES.length),
         sessionPage, sessionItemsPerPage,
       }))
     } catch {}
-  }, [filter_pl_name, filter_nzb, filter_tracked, filter_exclude_nzb0, filter_rank, filter_grade, filter_pl_club, rankOptions.length, gradeOptions.length, clubOptions.length,
+  }, [filter_pl_name, filter_player_nzb, filter_exclude_nzb0, filter_rank, filter_grade, filter_pl_club_nzb, rankOptions.length, gradeOptions.length, clubOptions.length,
       filter_rating_min, filter_a_points_min, filter_sessions_min,
       playerPage, playerItemsPerPage,
-      filter_run_id, filter_date_from, filter_day_of_week, filter_scoring, filter_se_name, filter_se_club, sessClubOptions.length, filter_is_summary,
+      filter_run_id, filter_date_from, filter_day_of_week, filter_score_type, filter_se_event_name, filter_se_club_nzb, sessClubOptions.length, filter_is_summary,
       sessionPage, sessionItemsPerPage])
 
-  //--------------------------------------------------------------------------------------------
-  //  isTracked — true for any of the shapes pl_tracked can arrive as (true / 't' / 'true' / 1)
-  //--------------------------------------------------------------------------------------------
-  function isTracked(v: unknown): boolean {
-    return v === true || v === 't' || v === 'true' || v === 1
-  }
-
-  const hasPlayerFilter = filter_tracked || filter_pl_name || filter_nzb ||
+  const hasPlayerFilter = filter_pl_name || filter_player_nzb ||
     isSelectionFiltering([...filter_rank], rankOptions.length) ||
     isSelectionFiltering([...filter_grade], gradeOptions.length) ||
-    isSelectionFiltering([...filter_pl_club], clubOptions.length) ||
+    isSelectionFiltering([...filter_pl_club_nzb], clubOptions.length) ||
     filter_rating_min || filter_a_points_min || filter_sessions_min
 
   //--------------------------------------------------------------------------------------------
@@ -203,38 +216,38 @@ export default function HomePageClient() {
   //  multi-selects back to every option)
   //--------------------------------------------------------------------------------------------
   function clearPlayerFilters() {
-    setFilter_tracked(false); setFilter_exclude_nzb0(true)
-    setFilter_pl_name(''); setFilter_nzb('')
-    setFilter_rank(new Set(rankOptions)); setFilter_grade(new Set(gradeOptions)); setFilter_pl_club(new Set(clubOptions))
+    setFilter_exclude_nzb0(true)
+    setFilter_pl_name(''); setFilter_player_nzb('')
+    setFilter_rank(new Set(rankOptions)); setFilter_grade(new Set(gradeOptions)); setFilter_pl_club_nzb(new Set(clubOptions))
     setFilter_rating_min(''); setFilter_a_points_min(''); setFilter_sessions_min('')
   }
 
   // Reset to page 1 whenever a player filter changes
   useEffect(() => {
     if (restoredRef.current) setPlayerPage(1)
-  }, [filter_tracked, filter_exclude_nzb0, filter_pl_name, filter_nzb, filter_rank, filter_grade, filter_pl_club, filter_rating_min, filter_a_points_min, filter_sessions_min])
+  }, [filter_exclude_nzb0, filter_pl_name, filter_player_nzb, filter_rank, filter_grade, filter_pl_club_nzb, filter_rating_min, filter_a_points_min, filter_sessions_min])
 
   // Reset to page 1 whenever a session filter changes
   useEffect(() => {
     if (restoredRef.current) setSessionPage(1)
-  }, [filter_run_id, filter_date_from, filter_day_of_week, filter_scoring, filter_se_name, fTournamentTypes, filter_se_club, filter_is_summary])
+  }, [filter_run_id, filter_date_from, filter_day_of_week, filter_score_type, filter_se_event_name, fTournamentTypes, filter_se_club_nzb, filter_is_summary])
 
   // ── Players: fetch only the current page from the server (debounced) ──
   useEffect(() => {
+    if (!playersOpened) return
     const timer = setTimeout(() => {
       (async () => {
         setLoadingPlayers(true)
         try {
           const params = new URLSearchParams()
           if (filter_pl_name) params.set('name', filter_pl_name)
-          if (filter_nzb)   params.set('nzb', filter_nzb)
+          if (filter_player_nzb)   params.set('player_nzb', filter_player_nzb)
           if (isSelectionFiltering([...filter_rank], rankOptions.length))   params.set('ranks', [...filter_rank].join(','))
           if (isSelectionFiltering([...filter_grade], gradeOptions.length)) params.set('grades', [...filter_grade].join(','))
-          if (isSelectionFiltering([...filter_pl_club], clubOptions.length))   params.set('clubs', [...filter_pl_club].join(','))
+          if (isSelectionFiltering([...filter_pl_club_nzb], clubOptions.length))   params.set('club_nzb', [...filter_pl_club_nzb].join(','))
           if (filter_rating_min) params.set('rating_min', filter_rating_min)
           if (filter_a_points_min)      params.set('a_points_min', filter_a_points_min)
           if (filter_sessions_min)   params.set('sessions_min', filter_sessions_min)
-          if (filter_tracked)   params.set('tracked', 'true')
           params.set('excludeNzb0', String(filter_exclude_nzb0))
           params.set('page', String(playerPage))
           params.set('itemsPerPage', String(playerItemsPerPage))
@@ -249,12 +262,13 @@ export default function HomePageClient() {
       })()
     }, FILTER_DEBOUNCE_MS)
     return () => clearTimeout(timer)
-  }, [filter_pl_name, filter_nzb, filter_rank, filter_grade, filter_pl_club, rankOptions.length, gradeOptions.length, clubOptions.length,
-      filter_rating_min, filter_a_points_min, filter_sessions_min, filter_tracked, filter_exclude_nzb0,
+  }, [playersOpened, filter_pl_name, filter_player_nzb, filter_rank, filter_grade, filter_pl_club_nzb, rankOptions.length, gradeOptions.length, clubOptions.length,
+      filter_rating_min, filter_a_points_min, filter_sessions_min, filter_exclude_nzb0,
       playerPage, playerItemsPerPage])
 
   // ── Sessions: fetch only the current page from the server (debounced) ──
   useEffect(() => {
+    if (!sessionsOpened) return
     const timer = setTimeout(() => {
       (async () => {
         setLoadingSessions(true)
@@ -263,9 +277,9 @@ export default function HomePageClient() {
             runId: filter_run_id || undefined,
             dateFrom: filter_date_from || undefined,
             days: isSelectionFiltering([...filter_day_of_week], DAYS_OF_WEEK.length) ? [...filter_day_of_week] : undefined,
-            scoring: isSelectionFiltering([...filter_scoring], SCORING_TYPES.length) ? [...filter_scoring] : undefined,
-            name: filter_se_name || undefined,
-            clubs: isSelectionFiltering([...filter_se_club], sessClubOptions.length) ? [...filter_se_club] : undefined,
+            score_type: isSelectionFiltering([...filter_score_type], SCORING_TYPES.length) ? [...filter_score_type] : undefined,
+            name: filter_se_event_name || undefined,
+            club_nzb: isSelectionFiltering([...filter_se_club_nzb], sessClubOptions.length) ? [...filter_se_club_nzb].map(Number) : undefined,
             summaryTypes: isSelectionFiltering([...filter_is_summary], SUMMARY_TYPES.length) ? [...filter_is_summary] : undefined,
             tournamentTypes: isSelectionFiltering([...fTournamentTypes], TOURNAMENT_TYPES.length) ? [...fTournamentTypes] : undefined,
           })
@@ -276,7 +290,7 @@ export default function HomePageClient() {
       })()
     }, FILTER_DEBOUNCE_MS)
     return () => clearTimeout(timer)
-  }, [filter_run_id, filter_date_from, filter_day_of_week, filter_scoring, filter_se_name, filter_se_club, sessClubOptions.length,
+  }, [sessionsOpened, filter_run_id, filter_date_from, filter_day_of_week, filter_score_type, filter_se_event_name, filter_se_club_nzb, sessClubOptions.length,
       filter_is_summary, fTournamentTypes, sessionPage, sessionItemsPerPage])
 
   return (
@@ -285,6 +299,10 @@ export default function HomePageClient() {
 
       {/* Tabs */}
       <div className='flex gap-1 border-b border-gray-200'>
+        <MyTab active={activeTab === 'home'} onClick={() => setActiveTab('home')}
+          underlineActiveClass='px-4 py-1.5 text-sm font-medium rounded-t border border-b-0 bg-white border-gray-200 text-gray-900'
+          underlineInactiveClass='px-4 py-1.5 text-sm font-medium rounded-t border border-b-0 bg-gray-50 border-transparent text-gray-500 hover:text-gray-700'
+        >Home</MyTab>
         <MyTab active={activeTab === 'players'} onClick={() => setActiveTab('players')}
           underlineActiveClass='px-4 py-1.5 text-sm font-medium rounded-t border border-b-0 bg-white border-gray-200 text-gray-900'
           underlineInactiveClass='px-4 py-1.5 text-sm font-medium rounded-t border border-b-0 bg-gray-50 border-transparent text-gray-500 hover:text-gray-700'
@@ -302,6 +320,9 @@ export default function HomePageClient() {
           underlineInactiveClass='px-4 py-1.5 text-sm font-medium rounded-t border border-b-0 bg-gray-50 border-transparent text-gray-500 hover:text-gray-700'
         >Rankings</MyTab>
       </div>
+
+      {/* ── Home tab ──────────────────────────────────────────────────────── */}
+      {activeTab === 'home' && <HomeStart />}
 
       {/* ── Players tab ───────────────────────────────────────────────────── */}
       <section className={`rounded border border-gray-200 p-4${activeTab !== 'players' ? ' hidden' : ''}`}>
@@ -332,7 +353,7 @@ export default function HomePageClient() {
                       <th className={`py-1.5 text-right text-xs text-gray-500 font-medium ${WIDTH_A_POINTS_MIN}`}>A Pts</th>
                       <th className='py-1.5 text-right text-xs text-gray-500 font-medium w-20'>Avg %</th>
                       <th className={`py-1.5 text-right text-xs text-gray-500 font-medium ${WIDTH_SESSIONS_MIN}`}>Sessions</th>
-                      <th className={`py-1.5 text-center text-xs text-gray-500 font-medium ${WIDTH_TRACKED}`}>Tracked</th>
+                      <th className={`py-1.5 text-center text-xs text-gray-500 font-medium ${WIDTH_MY_PLAYER}`}>Mine</th>
                     </tr>
                     <tr className='border-b border-gray-100 bg-gray-50 align-top'>
                       <td className='py-1 pr-1'>
@@ -344,7 +365,7 @@ export default function HomePageClient() {
                         </div>
                       </td>
                       <td className='py-1 pr-1'>
-                        <NumberFilterInput value={filter_nzb} onChange={setFilter_nzb} overrideClass={WIDTH_NZB} />
+                        <NumberFilterInput value={filter_player_nzb} onChange={setFilter_player_nzb} overrideClass={WIDTH_NZB} />
                         <span className='flex items-center gap-1 mt-0.5 text-xs text-gray-500 whitespace-nowrap'>
                           <MyToggle inputName='filter_exclude_nzb0' inputValue={filter_exclude_nzb0} onChange={e => setFilter_exclude_nzb0(e.target.checked)} />
                           Excl. 0
@@ -377,15 +398,15 @@ export default function HomePageClient() {
                           }} />
                       </td>
                       <td className='py-1 pr-1'>
-                        <ClubSelect selected={filter_pl_club} onChange={setFilter_pl_club}
+                        <ClubSelect selected={filter_pl_club_nzb} onChange={setFilter_pl_club_nzb}
                           onOptionsLoaded={opts => {
                             setClubOptions(opts)
-                            const saved = savedRef.current?.filter_pl_club as string[] | typeof SELECTION_ALL | undefined
+                            const saved = savedRef.current?.filter_pl_club_nzb as string[] | typeof SELECTION_ALL | undefined
                             if (Array.isArray(saved) && saved.length) {
                               const valid = new Set(saved.filter(o => opts.includes(o)))
-                              setFilter_pl_club(valid.size > 0 ? valid : new Set(opts))
+                              setFilter_pl_club_nzb(valid.size > 0 ? valid : new Set(opts))
                             } else {
-                              setFilter_pl_club(new Set(opts))
+                              setFilter_pl_club_nzb(new Set(opts))
                             }
                           }} />
                       </td>
@@ -399,31 +420,29 @@ export default function HomePageClient() {
                       <td className='py-1 pr-1'>
                         <NumberFilterInput value={filter_sessions_min} placeholder='Min' onChange={setFilter_sessions_min} overrideClass={WIDTH_SESSIONS_MIN} />
                       </td>
-                      <td className={`py-1 text-center ${WIDTH_TRACKED}`}>
-                        <FilterTracked checked={filter_tracked} onChange={setFilter_tracked} />
-                      </td>
+                      <td className='py-1' />
                     </tr>
                   </thead>
                   <tbody>
-                    {players.map(({ pl_plid, pl_name, pl_nzb, pl_rank, pl_grade, pl_club, pl_rating, pl_a_points, a1_avg_pct, a1_sessions, pl_tracked }) => (
+                    {players.map(({ pl_plid, pl_name, pl_player_nzb, pl_rank, pl_grade, cl_club, pl_rating, pl_a_points, a1_avg_pct, a1_sessions }) => (
                       <tr key={pl_plid}
-                        className={`border-b border-gray-100 hover:bg-gray-50 cursor-pointer ${isTracked(pl_tracked) ? 'bg-green-50' : ''}`}
+                        className='border-b border-gray-100 hover:bg-gray-50 cursor-pointer'
                         onClick={() => {
                           saveBackNav(BACK_KEY)
                           router.push(`/player/${pl_plid}`)
                         }}
                       >
                         <td className='py-1.5 font-medium text-blue-600'>{pl_name}</td>
-                        <td className='py-1.5 text-gray-500 text-xs'>{pl_nzb || '—'}</td>
+                        <td className='py-1.5 text-gray-500 text-xs'>{pl_player_nzb || '—'}</td>
                         <td className='py-1.5 text-gray-600'>{pl_rank || '—'}</td>
                         <td className='py-1.5 text-gray-600'>{pl_grade || '—'}</td>
-                        <td className='py-1.5 text-gray-500'>{pl_club || '—'}</td>
+                        <td className='py-1.5 text-gray-500'>{cl_club || '—'}</td>
                         <td className='py-1.5 text-right text-gray-700 font-mono text-xs'>{parseFloat(String(pl_rating)).toFixed(2)}</td>
                         <td className='py-1.5 text-right text-gray-700 font-mono text-xs'>{parseFloat(String(pl_a_points)).toFixed(2)}</td>
                         <td className='py-1.5 text-right font-medium'>{parseFloat(String(a1_avg_pct)).toFixed(2)}%</td>
                         <td className='py-1.5 text-right text-gray-600'>{a1_sessions}</td>
-                        <td className='py-1.5 text-center'>
-                          {isTracked(pl_tracked) && <span className='inline-block w-2 h-2 rounded-full bg-green-500' />}
+                        <td className='py-1.5'>
+                          <span className='flex justify-center'><MyPlayerStar plid={pl_plid} name={pl_name} /></span>
                         </td>
                       </tr>
                     ))}
@@ -484,26 +503,26 @@ export default function HomePageClient() {
                     <StringMultiSelect options={TOURNAMENT_TYPES} selected={fTournamentTypes} onChange={setFTournamentTypes} overrideClass={WIDTH_TOURNAMENT_TYPE} />
                   </td>
                   <td className='py-1 pr-2'>
-                    <ScoringTypeMultiSelect selected={filter_scoring} onChange={setFilter_scoring} />
+                    <ScoreTypeMultiSelect selected={filter_score_type} onChange={setFilter_score_type} />
                   </td>
                   <td className='py-1 pr-2'>
                     <SummaryTypeMultiSelect selected={filter_is_summary} onChange={setFilter_is_summary} />
                   </td>
                   <td className='py-1 pr-2'>
-                    <ClubSelect selected={filter_se_club} onChange={setFilter_se_club}
+                    <ClubSelect selected={filter_se_club_nzb} onChange={setFilter_se_club_nzb}
                       onOptionsLoaded={opts => {
                         setSessClubOptions(opts)
-                        const saved = savedRef.current?.filter_se_club as string[] | typeof SELECTION_ALL | undefined
+                        const saved = savedRef.current?.filter_se_club_nzb as string[] | typeof SELECTION_ALL | undefined
                         if (Array.isArray(saved) && saved.length) {
                           const valid = new Set(saved.filter(o => opts.includes(o)))
-                          setFilter_se_club(valid.size > 0 ? valid : new Set(opts))
+                          setFilter_se_club_nzb(valid.size > 0 ? valid : new Set(opts))
                         } else {
-                          setFilter_se_club(new Set(opts))
+                          setFilter_se_club_nzb(new Set(opts))
                         }
                       }} />
                   </td>
                   <td className='py-1'>
-                    <FilterName value={filter_se_name} onChange={setFilter_se_name}
+                    <FilterName value={filter_se_event_name} onChange={setFilter_se_event_name}
                       placeholder='Search…' overrideClass={WIDTH_TOURNAMENT_NAME} />
                   </td>
                 </tr>
@@ -527,10 +546,10 @@ export default function HomePageClient() {
                         {s.se_run_id}
                       </a>
                     </td>
-                    <td className='py-1.5'>{new Date(s.se_date).toISOString().slice(0, 10)}</td>
+                    <td className='py-1.5'>{s.se_date}</td>
                     <td className='py-1.5'>{s.se_day_of_week}</td>
                     <td className='py-1.5 text-gray-500'>{s.se_tournament || '—'}</td>
-                    <td className='py-1.5 text-gray-500'>{s.se_scoring}</td>
+                    <td className='py-1.5 text-gray-500'>{s.se_score_type}</td>
                     <td className='py-1.5'>
                       {s.se_is_summary === true
                         ? <span className='rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-700'>Summary</span>
@@ -538,8 +557,8 @@ export default function HomePageClient() {
                           ? <span className='text-gray-300 text-xs'>?</span>
                           : <span className='text-gray-400 text-xs'>—</span>}
                     </td>
-                    <td className='py-1.5 text-gray-500 whitespace-nowrap'>{s.se_club || '—'}</td>
-                    <td className='py-1.5 text-gray-600'>{s.se_name || '—'}</td>
+                    <td className='py-1.5 text-gray-500 whitespace-nowrap'>{s.cl_club || '—'}</td>
+                    <td className='py-1.5 text-gray-600'>{s.se_event_name || '—'}</td>
                   </tr>
                 ))}
               </tbody>
@@ -558,7 +577,7 @@ export default function HomePageClient() {
 
       {/* ── Rankings tab ──────────────────────────────────────────────────── */}
       <section className={`rounded border border-gray-200 p-4${activeTab !== 'rankings' ? ' hidden' : ''}`}>
-        <RankingsPageClient />
+        {rankingsOpened && <RankingsPageClient />}
       </section>
     </div>
   )

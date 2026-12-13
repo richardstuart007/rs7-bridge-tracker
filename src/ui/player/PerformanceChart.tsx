@@ -28,7 +28,7 @@ interface ResultRow {
   percentage:   number | null
   vp:           number | null
   ximp:         number | null
-  scoring:      string
+  score_type:      string
   tournament:   string
   partner_id:   number
   partner_name: string
@@ -37,7 +37,7 @@ interface ResultRow {
 
 interface Props {
   results: ResultRow[]
-  scoring: (typeof SCORING_TYPES)[number]
+  score_type: (typeof SCORING_TYPES)[number]
 }
 
 const PARTNER_COLORS = [
@@ -74,7 +74,7 @@ function escCsv(v: string | number | null | undefined) {
   return s.includes(',') || s.includes('"') || s.includes('\n') ? `"${s.replace(/"/g, '""')}"` : s
 }
 
-export default function PerformanceChart({ results, scoring }: Props) {
+export default function PerformanceChart({ results, score_type }: Props) {
   const router = useRouter()
   const [smoothing,   setSmoothing]   = useState(10)
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
@@ -82,16 +82,16 @@ export default function PerformanceChart({ results, scoring }: Props) {
 
   const sorted = useMemo(() =>
     [...results]
-      .filter(r => r.scoring === scoring && r.is_summary !== true)
+      .filter(r => r.score_type === score_type && r.is_summary !== true)
       .sort((a, b) => (a.date < b.date ? -1 : 1))
-  , [results, scoring])
+  , [results, score_type])
 
   //--------------------------------------------------------------------------------------------
   //  valueOf — the numeric score for a row under the current `scoring` (vp / ximp / percentage)
   //--------------------------------------------------------------------------------------------
   function valueOf(r: ResultRow): number {
-    return scoring === 'VP'   ? parseFloat(String(r.vp   ?? 0)) :
-           scoring === 'XIMP' ? parseFloat(String(r.ximp ?? 0)) :
+    return score_type === 'VP'   ? parseFloat(String(r.vp   ?? 0)) :
+           score_type === 'XIMP' ? parseFloat(String(r.ximp ?? 0)) :
            parseFloat(String(r.percentage))
   }
 
@@ -112,7 +112,7 @@ export default function PerformanceChart({ results, scoring }: Props) {
       return [id, { name: g.name, avg, color: PARTNER_COLORS[idx % PARTNER_COLORS.length] }]
     }))
     return { partnerOrder: order, partnerMeta: meta }
-  }, [sorted, scoring])
+  }, [sorted, score_type])
 
   // First load → top 5; after that keep existing selection, only drop partners no longer available
   useEffect(() => {
@@ -127,7 +127,7 @@ export default function PerformanceChart({ results, scoring }: Props) {
   }, [partnerOrder])
 
   const dp   = 2
-  const unit = scoring === 'MP' ? '%' : ''
+  const unit = score_type === 'MP' ? '%' : ''
 
   const graphData: GraphStructure = useMemo(() => {
     if (sorted.length === 0 || selectedIds.size === 0) return { labels: [], datasets: [] }
@@ -159,7 +159,7 @@ export default function PerformanceChart({ results, scoring }: Props) {
         }
       })
     return { labels, datasets }
-  }, [sorted, smoothing, scoring, selectedIds, partnerOrder, partnerMeta])
+  }, [sorted, smoothing, score_type, selectedIds, partnerOrder, partnerMeta])
 
   const overallAvg = sorted.length > 0
     ? parseFloat((sorted.reduce((s, r) => s + valueOf(r), 0) / sorted.length).toFixed(dp))
@@ -196,7 +196,7 @@ export default function PerformanceChart({ results, scoring }: Props) {
     const csv = [header, ...rows].join('\n')
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }))
     const a = document.createElement('a')
-    a.href = url; a.download = `performance_${scoring}.csv`
+    a.href = url; a.download = `performance_${score_type}.csv`
     a.click(); URL.revokeObjectURL(url)
   }
 
@@ -227,7 +227,7 @@ export default function PerformanceChart({ results, scoring }: Props) {
       <div className='flex items-center gap-4 flex-wrap'>
         <h2 className='text-base font-semibold text-gray-800'>Performance Over Time</h2>
         {overallAvg !== null && (
-          <span className='text-sm text-gray-500'>avg <span className='font-medium text-gray-700'>{overallAvg}{scoring === 'MP' ? '%' : 'pts'}</span></span>
+          <span className='text-sm text-gray-500'>avg <span className='font-medium text-gray-700'>{overallAvg}{score_type === 'MP' ? '%' : 'pts'}</span></span>
         )}
         <div className='flex items-center gap-1.5 ml-auto'>
           <MyButton onClick={exportCSV} disabled={sorted.length === 0 || selectedIds.size === 0}
@@ -260,7 +260,7 @@ export default function PerformanceChart({ results, scoring }: Props) {
       )}
 
       {sorted.length === 0 ? (
-        <div className='flex items-center justify-center h-48 text-gray-400 text-sm'>No {scoring} results</div>
+        <div className='flex items-center justify-center h-48 text-gray-400 text-sm'>No {score_type} results</div>
       ) : selectedIds.size === 0 ? (
         <div className='flex items-center justify-center h-48 text-gray-400 text-sm'>No partners selected</div>
       ) : (

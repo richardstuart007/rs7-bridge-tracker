@@ -7,18 +7,23 @@ import { table_count } from 'rs7-shared/table_count'
 import { table_upsert } from 'rs7-shared/table_upsert'
 import { table_query } from 'rs7-shared/table_query'
 import { write_logging } from 'rs7-shared/write_logging'
-import { PLAYER_SEARCH_LIMIT, PLAYER_SEARCH_ALL_LIMIT } from '@/src/lib/constants'
+import { PLAYER_SEARCH_LIMIT, PLAYER_SEARCH_ALL_LIMIT, ARCHIVE_CLUB_NZB } from '@/src/lib/constants'
+import { getClubNzbByLabel, matchClubNzb } from '@/src/lib/clubs'
 
 const PLAYERS_TABLE = 'tpl_players'
 
 //----------------------------------------------------------------------------------
-//  getPlayerById — the tpl_players row for pl_plid, or null
+//  getPlayerById — the tpl_players row for pl_plid plus its club name cl_club (1:1
+//  join to tcl_clubs on pl_club_nzb), or null
 //----------------------------------------------------------------------------------
 export async function getPlayerById(plPlid: number) {
-  const result = await table_fetch({
+  const result = await table_query({
     caller: 'getPlayerById',
-    table: PLAYERS_TABLE,
-    whereColumnValuePairs: [{ column: 'pl_plid', value: plPlid }]
+    table: 'tpl_players',
+    query: `SELECT * FROM tpl_players
+            LEFT JOIN tcl_clubs ON cl_club_nzb = pl_club_nzb
+            WHERE pl_plid = $1`,
+    params: [plPlid]
   })
   if (!result.ok) {
     write_logging({ lg_functionname: 'getPlayerById', lg_caller: 'getPlayerById', lg_msg: 'Failed to fetch player by plid: ' + result.error, lg_severity: 'E' })
@@ -28,16 +33,16 @@ export async function getPlayerById(plPlid: number) {
 }
 
 //----------------------------------------------------------------------------------
-//  getPlayerByNzb — the tpl_players row for pl_nzb, or null
+//  getPlayerByPlayerNzb — the tpl_players row for pl_player_nzb, or null
 //----------------------------------------------------------------------------------
-export async function getPlayerByNzb(nzb: number) {
+export async function getPlayerByPlayerNzb(player_nzb: number) {
   const result = await table_fetch({
-    caller: 'getPlayerByNzb',
+    caller: 'getPlayerByPlayerNzb',
     table: PLAYERS_TABLE,
-    whereColumnValuePairs: [{ column: 'pl_nzb', value: nzb }]
+    whereColumnValuePairs: [{ column: 'pl_player_nzb', value: player_nzb }]
   })
   if (!result.ok) {
-    write_logging({ lg_functionname: 'getPlayerByNzb', lg_caller: 'getPlayerByNzb', lg_msg: 'Failed to fetch player by nzb: ' + result.error, lg_severity: 'E' })
+    write_logging({ lg_functionname: 'getPlayerByPlayerNzb', lg_caller: 'getPlayerByPlayerNzb', lg_msg: 'Failed to fetch player by player_nzb: ' + result.error, lg_severity: 'E' })
     return null
   }
   return result.data[0] ?? null
@@ -55,7 +60,7 @@ export async function getPlayerByName(name: string) {
     query: `SELECT * FROM ${PLAYERS_TABLE}
             WHERE LOWER(TRIM(REGEXP_REPLACE(pl_name, '\\s+', ' ', 'g'))) = LOWER(TRIM(REGEXP_REPLACE($1, '\\s+', ' ', 'g')))
             ORDER BY
-              CASE WHEN pl_club = 'Archive' THEN 1 ELSE 0 END ASC,
+              CASE WHEN pl_club_nzb = ${ARCHIVE_CLUB_NZB} THEN 1 ELSE 0 END ASC,
               pl_rating DESC`,
     params: [name]
   })
@@ -68,7 +73,7 @@ export async function getPlayerByName(name: string) {
 
 //----------------------------------------------------------------------------------
 //  searchPlayers — up to PLAYER_SEARCH_LIMIT tpl_players rows whose pl_name
-//  contains the (title-cased) query and whose pl_nzb > 0, ordered by pl_name
+//  contains the (title-cased) query and whose pl_player_nzb > 0, ordered by pl_name
 //----------------------------------------------------------------------------------
 export async function searchPlayers(query: string) {
   // Names are stored in Title Case. table_fetch LIKE is case-sensitive, so
@@ -79,7 +84,7 @@ export async function searchPlayers(query: string) {
     table: PLAYERS_TABLE,
     whereColumnValuePairs: [
       { column: 'pl_name', value: `%${titleCased}%`, operator: 'LIKE' },
-      { column: 'pl_nzb', value: 0, operator: '>' }
+      { column: 'pl_player_nzb', value: 0, operator: '>' }
     ],
     orderBy: 'pl_name ASC',
     limit: PLAYER_SEARCH_LIMIT
@@ -92,17 +97,21 @@ export async function searchPlayers(query: string) {
 }
 
 //----------------------------------------------------------------------------------
-//  searchAllPlayers — like searchPlayers but includes pl_nzb = 0 players and is
-//  capped at PLAYER_SEARCH_ALL_LIMIT
+//  searchAllPlayers — like searchPlayers but includes pl_player_nzb = 0 players and is
+//  capped at PLAYER_SEARCH_ALL_LIMIT; each row also carries its club name cl_club
+//  (1:1 join to tcl_clubs on pl_club_nzb)
 //----------------------------------------------------------------------------------
 export async function searchAllPlayers(query: string) {
   const titleCased = query.trim().split(/\s+/).map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ')
-  const result = await table_fetch({
+  const result = await table_query({
     caller: 'searchAllPlayers',
-    table: PLAYERS_TABLE,
-    whereColumnValuePairs: [{ column: 'pl_name', value: `%${titleCased}%`, operator: 'LIKE' }],
-    orderBy: 'pl_name ASC',
-    limit: PLAYER_SEARCH_ALL_LIMIT
+    table: 'tpl_players',
+    query: `SELECT * FROM tpl_players
+            LEFT JOIN tcl_clubs ON cl_club_nzb = pl_club_nzb
+            WHERE pl_name LIKE $1
+            ORDER BY pl_name ASC
+            LIMIT ${PLAYER_SEARCH_ALL_LIMIT}`,
+    params: [`%${titleCased}%`]
   })
   if (!result.ok) {
     write_logging({ lg_functionname: 'searchAllPlayers', lg_caller: 'searchAllPlayers', lg_msg: 'Failed to search all players: ' + result.error, lg_severity: 'E' })
@@ -128,17 +137,17 @@ export async function getAllPlayers() {
 }
 
 //----------------------------------------------------------------------------------
-//  getPlayersWithoutNzb — every tpl_players row with pl_nzb = 0, ordered by pl_name
+//  getPlayersWithoutPlayerNzb — every tpl_players row with pl_player_nzb = 0, ordered by pl_name
 //----------------------------------------------------------------------------------
-export async function getPlayersWithoutNzb() {
+export async function getPlayersWithoutPlayerNzb() {
   const result = await table_fetch({
-    caller: 'getPlayersWithoutNzb',
+    caller: 'getPlayersWithoutPlayerNzb',
     table: PLAYERS_TABLE,
-    whereColumnValuePairs: [{ column: 'pl_nzb', value: 0 }],
+    whereColumnValuePairs: [{ column: 'pl_player_nzb', value: 0 }],
     orderBy: 'pl_name ASC'
   })
   if (!result.ok) {
-    write_logging({ lg_functionname: 'getPlayersWithoutNzb', lg_caller: 'getPlayersWithoutNzb', lg_msg: 'Failed to fetch players without nzb: ' + result.error, lg_severity: 'E' })
+    write_logging({ lg_functionname: 'getPlayersWithoutPlayerNzb', lg_caller: 'getPlayersWithoutPlayerNzb', lg_msg: 'Failed to fetch players without player_nzb: ' + result.error, lg_severity: 'E' })
     return []
   }
   return result.data
@@ -161,7 +170,7 @@ export async function playerCount(): Promise<number> {
 
 //----------------------------------------------------------------------------------
 //  getPlayerCounts — { withNumber, withoutNumber } split of tpl_players by whether
-//  pl_nzb > 0
+//  pl_player_nzb > 0
 //----------------------------------------------------------------------------------
 export async function getPlayerCounts(): Promise<{ withNumber: number; withoutNumber: number }> {
   const totalResult = await table_count({
@@ -170,7 +179,7 @@ export async function getPlayerCounts(): Promise<{ withNumber: number; withoutNu
   })
   const withNumberResult = await table_count({
     table: PLAYERS_TABLE,
-    whereColumnValuePairs: [{ column: 'pl_nzb', value: 0, operator: '>' }],
+    whereColumnValuePairs: [{ column: 'pl_player_nzb', value: 0, operator: '>' }],
     caller: 'getPlayerCounts'
   })
   if (!totalResult.ok || !withNumberResult.ok) {
@@ -191,11 +200,11 @@ export async function getPlayerAllGroupStats(plid: number) {
     caller: 'getPlayerAllGroupStats',
     table: 'ta1_player_stats',
     query: `
-      SELECT a1_group, a1_scoring, a1_sessions, a1_avg, a1_stddev,
+      SELECT a1_group, a1_score_type, a1_sessions, a1_score_avg, a1_score_stddev,
              a1_pct_rank, a1_avg_rank, a1_group_total
       FROM ta1_player_stats
       WHERE a1_plid = $1
-      ORDER BY a1_group, a1_scoring
+      ORDER BY a1_group, a1_score_type
     `,
     params: [plid]
   })
@@ -205,10 +214,10 @@ export async function getPlayerAllGroupStats(plid: number) {
   }
   return result.data as {
     a1_group:       string
-    a1_scoring:     string
+    a1_score_type:     string
     a1_sessions:    number
-    a1_avg:         number
-    a1_stddev:      number | null
+    a1_score_avg:         number
+    a1_score_stddev:      number | null
     a1_pct_rank:    number | null
     a1_avg_rank:    number | null
     a1_group_total: number | null
@@ -217,11 +226,12 @@ export async function getPlayerAllGroupStats(plid: number) {
 
 //----------------------------------------------------------------------------------
 //  upsertPlayer — upserts full player data (incl. NZ bridge number): updates the
-//  row matched by name if one exists, else the row holding this nzb, else inserts
-//  a new tpl_players row
+//  row matched by name if one exists, else the row holding this player_nzb, else inserts
+//  a new tpl_players row. club is the club label from the online-points page —
+//  stored as pl_club_nzb by matching it against tcl_clubs names (NO_CLUB_NZB when none).
 //----------------------------------------------------------------------------------
 export async function upsertPlayer(data: {
-  nzb: number
+  player_nzb: number
   name: string
   club?: string
   rank?: string
@@ -231,10 +241,12 @@ export async function upsertPlayer(data: {
   b_points?: number
   c_points?: number
 }) {
+  const clubNzbByLabel = await getClubNzbByLabel('upsertPlayer')
+  const pl_club_nzb = matchClubNzb(data.club ?? '', clubNzbByLabel)
   const statsCols = [
-    { column: 'pl_nzb', value: data.nzb },
+    { column: 'pl_player_nzb', value: data.player_nzb },
     { column: 'pl_name',             value: data.name },
-    { column: 'pl_club',             value: data.club      ?? '' },
+    { column: 'pl_club_nzb',         value: pl_club_nzb },
     { column: 'pl_rank',             value: data.rank      ?? '' },
     { column: 'pl_grade',            value: data.grade     ?? '' },
     { column: 'pl_rating',           value: data.rating    ?? 0 },
@@ -259,16 +271,16 @@ export async function upsertPlayer(data: {
   }
 
   // If a different player already holds this NZ number, update them
-  const byNzb = data.nzb > 0 ? await getPlayerByNzb(data.nzb) : null
-  if (byNzb) {
+  const byPlayerNzb = data.player_nzb > 0 ? await getPlayerByPlayerNzb(data.player_nzb) : null
+  if (byPlayerNzb) {
     const updateResult = await table_update({
       caller: 'upsertPlayer',
       table: PLAYERS_TABLE,
       columnValuePairs: statsCols,
-      whereColumnValuePairs: [{ column: 'pl_plid', value: byNzb.pl_plid }]
+      whereColumnValuePairs: [{ column: 'pl_plid', value: byPlayerNzb.pl_plid }]
     })
     if (!updateResult.ok) {
-      write_logging({ lg_functionname: 'upsertPlayer', lg_caller: 'upsertPlayer/byNzb', lg_msg: `Failed to update player nzb ${data.nzb}: ` + updateResult.error, lg_severity: 'E' })
+      write_logging({ lg_functionname: 'upsertPlayer', lg_caller: 'upsertPlayer/byPlayerNzb', lg_msg: `Failed to update player player_nzb ${data.player_nzb}: ` + updateResult.error, lg_severity: 'E' })
     }
     return updateResult
   }
@@ -336,20 +348,21 @@ export async function getOrCreatePartnerRow(
 }
 
 //----------------------------------------------------------------------------------
-//  getPartnerStats — C-group partnership stats (one row per scoring type) for a
-//  pair from ta2_partner_stats; ID order does not matter
+//  getPartnerStats — partnership stats over every tournament type (the 'all' group,
+//  one row per scoring type) for a pair from ta2_partner_stats; ID order does not
+//  matter
 //----------------------------------------------------------------------------------
 export async function getPartnerStats(plid1: number, plid2: number) {
   const result = await table_query({
     caller: 'getPartnerStats',
     table: 'ta2_partner_stats',
-    query: `SELECT a2_scoring, a2_sessions, a2_avg, a2_stddev FROM ta2_partner_stats
+    query: `SELECT a2_score_type, a2_sessions, a2_score_avg, a2_score_stddev FROM ta2_partner_stats
             WHERE a2_paid IN (
               SELECT pa_paid FROM tpa_partners
               WHERE (pa_plid1 = $1 AND pa_plid2 = $2)
                  OR (pa_plid1 = $2 AND pa_plid2 = $1)
             )
-            AND a2_group = 'C'`,
+            AND a2_group = 'all'`,
     params: [plid1, plid2]
   })
   if (!result.ok) {
@@ -357,9 +370,9 @@ export async function getPartnerStats(plid1: number, plid2: number) {
     return []
   }
   return result.data as {
-    a2_scoring:  string
+    a2_score_type:  string
     a2_sessions: number
-    a2_avg:      number
-    a2_stddev:   number | null
+    a2_score_avg:      number
+    a2_score_stddev:   number | null
   }[]
 }

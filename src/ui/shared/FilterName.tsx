@@ -2,7 +2,7 @@
 
 //==============================================================================================
 //  1) DESCRIPTION
-//    FilterName — a compact table-header text filter for any *_name column (pl_name, se_name).
+//    FilterName — a compact table-header text filter for any *_name column (pl_name, se_event_name).
 //    One component serves every table's name column since the UI shape is identical.
 //
 //    Parameters:

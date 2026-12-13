@@ -26,23 +26,34 @@
 //                 the page-level PipelineHelp popover, which was removed)
 //    2026-12-12 — row 1e "Gap from" date (StepRow's new optional `extra` slot) copies a
 //                 gap-fill AKBC bookmark; help and How to explain it
+//    2026-12-13 — 1e help: a busy day loads the sessions on the master-points list, even when
+//                 that list also reaches 100 rows
+//    2026-12-13 — "Delay (s)" box (BookmarkDelayInput) in rows 1e and 2e, one shared value, sent
+//                 as ?delay_ms= when the bookmark is copied
+//    2026-12-13 — AKBC tab: AkbcDaysTable (one row per calendar day, gaps highlighted); AKBC
+//                 Summary rows in session-day order, newest first; 1e "Re-check done days"
+//    2026-12-13 — rows 1e / 2e are BookmarkStepRow: Run saves the bookmark's settings
+//                 (tbm_bookmarks), "Copy bookmark" copies the one-time loader bookmark
 //==============================================================================================
 
 import { useState, useEffect, useRef, Fragment } from 'react'
 import MyBox from 'rs7-shared/MyBox'
 import { MyButton } from 'rs7-shared/MyButton'
 import { MyInput } from 'rs7-shared/MyInput'
+import { MyInputNumeric } from 'rs7-shared/MyInputNumeric'
 import MySelect from 'rs7-shared/MySelect'
 import { MyTab } from 'rs7-shared/MyTab'
+import { MyToggle } from 'rs7-shared/MyToggle'
 import { MyHelp } from 'rs7-shared/MyHelp'
 import { MyHelpStep } from 'rs7-shared/MyHelpStep'
 import { getRecentRunIds, getPipelineRunStatus, type PipelineStatus } from '@/src/lib/actions/pipelineLog'
-import { getScrapeFromDate, getPipelineMaxDates } from '@/src/lib/actions/pipelineScrape'
+import { getScrapeFromDate, getPipelineMaxDates, getAkbcDays, type AkbcDay } from '@/src/lib/actions/pipelineScrape'
+import { getBookmarkSettings, saveBookmarkSettings, type BookmarkName, type BookmarkSettings } from '@/src/lib/actions/bookmarks'
 import {
   refreshSessionsStatus, refreshResultsStatus, refreshPartnersStatus,
   type StepStatus
 } from '@/src/lib/actions/pipelineStatus'
-import { TOURNAMENT_GROUP_SQL_EXPR, BRIDGE_CLUB_ID, NZB_ORIGIN, AKBC_BOOKMARKLET_MAX_DAYS, NZB_BOOKMARKLET_DELAY_MS, TRACKED_BOOKMARKLET_MAX_SESSIONS } from '@/src/lib/constants'
+import { TOURNAMENT_GROUP_SQL_EXPR, AKBC_CLUB_NZB, NZB_ORIGIN, AKBC_BOOKMARKLET_MAX_DAYS, NZB_BOOKMARKLET_DELAY_MS, NZB_BOOKMARKLET_DELAY_MIN_MS, TRACKED_BOOKMARKLET_MAX_SESSIONS } from '@/src/lib/constants'
 
 type StepResult = { data: Record<string, unknown> | null; error: string | null }
 
@@ -78,21 +89,22 @@ const TAB_HELP: Record<Tab, string> = {
   ].join('\n'),
   akbc: [
     ...bookmarkSetupSteps('1e', 'Browser bookmarklet — AKBC', 'RS7 AKBC → local'),
-    `5. A box opens at the top right: this is the scrape. It lists up to ${AKBC_BOOKMARKLET_MAX_DAYS} days and updates each one as it goes, ${NZB_BOOKMARKLET_DELAY_MS / 1000} s apart. Busy days (100+ rows) are split into separate sessions automatically.`,
+    `5. A box opens at the top right: this is the scrape. It lists up to ${AKBC_BOOKMARKLET_MAX_DAYS} days and updates each one as it goes, ${NZB_BOOKMARKLET_DELAY_MS / 1000} s apart unless you set another "Delay (s)". Busy days (100+ rows) are loaded from the master-points list, one session at a time.`,
     '6. When the box says "Done … click the bookmark again to continue", click the bookmark again. Stop when it says "up to date".',
     '7. If it says "Stopped", read the reason, then click the bookmark again; it carries on from where it stopped.',
     '',
     'Filling a missed stretch of days (the normal bookmark only goes forward from the latest stored day):',
-    'a. In row 1e set "Gap from" to the first missing day, click Run, and save the copied text as a separate bookmark, e.g. "RS7 AKBC gap → local".',
-    'b. On the nzbridge tab click that bookmark; click again after each "Done" until it says "gap filled". Sessions already stored are skipped.',
-    'c. Clear "Gap from" and carry on with the normal bookmark.',
+    'a. In row 1e set "Gap from" to the first missing day and click Run.',
+    'b. On the nzbridge tab click your AKBC bookmark; click again after each "Done" until it says "gap filled". "Gap from" moves on by itself and clears at the end, so the next click is the normal catch-up.',
+    'A gap fill skips days already searched. Turn on "Re-check done days" before clicking Run to search them again, e.g. for results posted late.',
+    'The "AKBC days" table shows every day: red = not searched yet, yellow = searched, no sessions.',
     '',
     'Each imported day adds a step 1 row to the Summary on this tab. 1a–1c (server scrape) are blocked by Cloudflare. 1d (import a saved page) is only a fallback, for pages under 100 rows.',
   ].join('\n'),
   tracked: [
     ...bookmarkSetupSteps('2e', 'Browser bookmarklet — Tracked', 'RS7 Tracked → local'),
     `5. A box opens at the top right: this is the scrape. It lists every tracked player and checks each one in turn. Under each player it fetches that player's missing sessions, up to ${TRACKED_BOOKMARKLET_MAX_SESSIONS} per click.`,
-    `6. When the box says "limit of ${TRACKED_BOOKMARKLET_MAX_SESSIONS} reached, click the bookmark again to continue", click the bookmark again. A full click takes a while (about 15–20 s per session) — leave the nzbridge tab open until it finishes; if it is closed early, what was already imported is kept. Stop when it says "all players checked".`,
+    `6. When the box says "limit of ${TRACKED_BOOKMARKLET_MAX_SESSIONS} reached, click the bookmark again to continue", click the bookmark again. A full click takes a while (about 5 s per session at the normal delay) — leave the nzbridge tab open until it finishes; if it is closed early, what was already imported is kept. Stop when it says "all players checked".`,
     '7. If it says "Stopped", read the reason, then click the bookmark again; it carries on from where it stopped.',
     '',
     'The Summary shows one row per player ("N on page, M missing") and a totals row for each click. Tracked players are added or removed at /owner/players. 2a–2c are blocked by Cloudflare.',
@@ -105,8 +117,8 @@ const TAB_HELP: Record<Tab, string> = {
 }
 //----------------------------------------------------------------------------------
 //  bookmarkSetupSteps — How to steps 1–4, shared by the AKBC and Tracked tabs:
-//  copy the bookmark from the row, paste it into the browser bookmark, open nzbridge
-//  in a new tab, click the bookmark there
+//  install the bookmark once, save the row's settings with Run, open nzbridge in a new tab,
+//  click the bookmark there
 //  Params:
 //    num      — the row number, e.g. '1e'
 //    label    — the row label, e.g. 'Browser bookmarklet — AKBC'
@@ -115,13 +127,15 @@ const TAB_HELP: Record<Tab, string> = {
 //----------------------------------------------------------------------------------
 function bookmarkSetupSteps(num: string, label: string, bookmark: string): string[] {
   const steps = [
-    'Setting up the bookmark (first time, and whenever the bookmark code changes):',
-    `1. In row ${num} (${label}), click Run. Processed shows "Copied — bookmark for http://localhost:4040".`,
-    `2. Open your bridge-tracker bookmark "${bookmark}" with right-click → Edit. Select its URL (Ctrl+A), paste (Ctrl+V), and Save.`,
+    'Setting up the bookmark (once only):',
+    `1. In row ${num} (${label}), click Copy bookmark.`,
+    `2. Add a browser bookmark named "${bookmark}" (or right-click → Edit an existing one), paste the copied text as its URL, and Save.`,
+    '',
+    `Settings: change "Delay (s)" in row ${num} and click Run; your next click on the bookmark uses it. Otherwise there is no need to click Run.`,
     '',
     'Running it:',
     `3. Open a new tab and go to ${NZB_ORIGIN}.`,
-    '4. From that tab, click the bookmark you just edited, and accept if the browser asks.',
+    '4. From that tab, click the bookmark, and accept if the browser asks.',
   ]
   return steps
 }
@@ -174,16 +188,16 @@ const GRP_EXPR_SQL = TOURNAMENT_GROUP_SQL_EXPR
 function playerStatsSql(grp: string): string {
   const isAll = grp === 'all'
   return `INSERT INTO ta1_player_stats
-  (a1_plid, a1_group, a1_scoring, a1_sessions, a1_avg, a1_stddev)
-SELECT u.plid, ${isAll ? "'all'" : `'${grp}'`}, se_scoring, ...
+  (a1_plid, a1_group, a1_score_type, a1_sessions, a1_score_avg, a1_score_stddev)
+SELECT u.plid, ${isAll ? "'all'" : `'${grp}'`}, se_score_type, ...
 FROM tre_results
 JOIN tse_sessions ON se_seid = re_seid
 JOIN tpa_partners ON pa_paid = re_paid
 CROSS JOIN LATERAL unnest(ARRAY[pa_plid1, pa_plid2]) AS u(plid)
 WHERE se_is_summary IS NOT TRUE
 ${isAll ? '' : `AND ${GRP_EXPR_SQL} = '${grp}'`}
-GROUP BY u.plid, se_scoring
-ON CONFLICT (a1_plid, a1_group, a1_scoring) DO UPDATE SET ...;`
+GROUP BY u.plid, se_score_type
+ON CONFLICT (a1_plid, a1_group, a1_score_type) DO UPDATE SET ...;`
 }
 
 //----------------------------------------------------------------------------------------------
@@ -193,14 +207,14 @@ ON CONFLICT (a1_plid, a1_group, a1_scoring) DO UPDATE SET ...;`
 function partnerStatsSql(grp: string): string {
   const isAll = grp === 'all'
   return `INSERT INTO ta2_partner_stats
-  (a2_paid, a2_group, a2_scoring, a2_sessions, a2_avg, a2_stddev)
-SELECT re_paid, ${isAll ? "'all'" : `'${grp}'`}, se_scoring, ...
+  (a2_paid, a2_group, a2_score_type, a2_sessions, a2_score_avg, a2_score_stddev)
+SELECT re_paid, ${isAll ? "'all'" : `'${grp}'`}, se_score_type, ...
 FROM tre_results
 JOIN tse_sessions ON se_seid = re_seid
 WHERE se_is_summary IS NOT TRUE
 ${isAll ? '' : `AND ${GRP_EXPR_SQL} = '${grp}'`}
-GROUP BY re_paid, se_scoring
-ON CONFLICT (a2_paid, a2_group, a2_scoring) DO UPDATE SET ...;`
+GROUP BY re_paid, se_score_type
+ON CONFLICT (a2_paid, a2_group, a2_score_type) DO UPDATE SET ...;`
 }
 
 const STATS_SUB_ROWS: { key: string; label: string; url: string; sql: string }[] = [
@@ -307,6 +321,17 @@ function StatusBadge({ complete }: { complete: boolean | null }) {
 }
 
 //----------------------------------------------------------------------------------------------
+//  akbcJobDay — the session day in an AKBC (step 1) row's name, e.g. "Import AKBC
+//  2026-10-15–2026-10-15" → "2026-10-15"; '' for any other row, which leaves other steps in
+//  batch order
+//----------------------------------------------------------------------------------------------
+function akbcJobDay(run: PipelineStatus): string {
+  const match = run.pip_step === 1 ? run.pip_step_name.match(/\d{4}-\d{2}-\d{2}/) : null
+  const day = match ? match[0] : ''
+  return day
+}
+
+//----------------------------------------------------------------------------------------------
 //  JobsTable — the table body for one or more steps, joined against already-fetched `runs`.
 //  Pure presentational, no run-id fetching of its own — the body of PipelineSummary, which is
 //  the one summary component used by every panel (Overview stacks all three panels).
@@ -383,7 +408,7 @@ function JobsTable({ steps, runs }: { steps: number[]; runs: PipelineStatus[] })
             //
             const subRuns = runs
               .filter(r => r.pip_step === step && r.pip_sub_sub === null)
-              .sort((a, b) => a.pip_batch - b.pip_batch || (a.pip_sub_step ?? '').localeCompare(b.pip_sub_step ?? ''))
+              .sort((a, b) => akbcJobDay(b).localeCompare(akbcJobDay(a)) || a.pip_batch - b.pip_batch || (a.pip_sub_step ?? '').localeCompare(b.pip_sub_step ?? ''))
             return (
               <Fragment key={step}>
                 <tr className='border-t border-gray-100 font-bold'>
@@ -449,6 +474,83 @@ function JobsTable({ steps, runs }: { steps: number[]; runs: PipelineStatus[] })
           })}
         </tbody>
       </table>
+  )
+}
+
+//----------------------------------------------------------------------------------------------
+//  AkbcDaysTable — the AKBC tab's list of every calendar day, newest first: sessions stored and
+//  when 1d / 1e last searched it, so a missed day stands out (the Summary can't show one — a day
+//  never searched has no row). Red = never searched; yellow = searched, no sessions. Self-loads;
+//  re-reads when `refreshKey` bumps or ↻ is clicked.
+//----------------------------------------------------------------------------------------------
+function AkbcDaysTable({ refreshKey }: { refreshKey: number }) {
+  const [days, setDays] = useState<AkbcDay[]>([])
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => { loadDays() }, [refreshKey])
+
+  //----------------------------------------------------------------------------------------------
+  //  loadDays — re-reads the days
+  //----------------------------------------------------------------------------------------------
+  async function loadDays() {
+    setLoading(true)
+    setError('')
+    try {
+      const akbcDays = await getAkbcDays()
+      setDays(akbcDays)
+    } catch (err) {
+      setError(String(err))
+    }
+    setLoading(false)
+  }
+
+  const missingCount = days.filter(d => d.searched === null).length
+  const missingText = `${missingCount} of ${days.length} days not searched`
+  const refreshLabel = loading ? '…' : '↻'
+  const dayRows = days.map(d => {
+    const isSearched = d.searched !== null
+    const rowColour = !isSearched ? 'bg-red-50' : d.sessions === 0 ? 'bg-yellow-50' : ''
+    const searchedText = d.searched !== null ? formatPipDate(d.searched) : '—'
+    const row = { ...d, isSearched, searchedText, rowClass: `border-t border-gray-50 ${rowColour}` }
+    return row
+  })
+
+  return (
+    <MyBox title='AKBC days' collapsible>
+      <div className='flex items-center gap-2 mb-2'>
+        <MyButton onClick={loadDays} disabled={loading}
+          overrideClass='h-auto md:h-auto bg-transparent hover:bg-transparent text-blue-600 hover:text-blue-800 border border-blue-300 px-1.5 py-0.5 leading-none'>
+          {refreshLabel}
+        </MyButton>
+        <span className='text-xs text-gray-600'>{missingText}</span>
+        {error && <p className='text-xs text-red-600'>{error}</p>}
+      </div>
+      <div className='max-h-96 overflow-y-auto'>
+        <table className='text-xs'>
+          <thead>
+            <tr className='text-left text-gray-400'>
+              <th className='font-medium px-2 py-1'>Date</th>
+              <th className='font-medium px-2 py-1'>Day</th>
+              <th className='font-medium px-2 py-1 text-right'>Sessions stored</th>
+              <th className='font-medium px-2 py-1'>Last searched</th>
+              <th className='font-medium px-2 py-1 text-center'>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {dayRows.map(row => (
+              <tr key={row.day} className={row.rowClass}>
+                <td className='px-2 py-1 text-gray-800'>{row.day}</td>
+                <td className='px-2 py-1 text-gray-500'>{row.day_of_week}</td>
+                <td className='px-2 py-1 text-right'>{row.sessions}</td>
+                <td className='px-2 py-1 text-gray-500'>{row.searchedText}</td>
+                <td className='px-2 py-1 text-center'><StatusBadge complete={row.isSearched} /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </MyBox>
   )
 }
 
@@ -532,7 +634,7 @@ function dashCell() {
 //  StepRow — one row of the manual step-runner table. The single row renderer shared by every
 //  panel (AKBC / Tracked / Finish); each column is `undefined` → dashCell(), or a node. `indent`
 //  is the stats sub-row style (no bold, pl-4 label, smaller Run button). `extra` is an optional
-//  control shown after the label (1e's gap From date).
+//  control shown after the label (1e / 2e's bookmark settings).
 //----------------------------------------------------------------------------------------------
 function StepRow({
   num, label, indent = false, extra, help, processed, sql, refresh, remaining, statusNode, error, run,
@@ -579,6 +681,160 @@ function StepRow({
           </td>
         : <td className='py-1'></td>}
     </tr>
+  )
+}
+
+//----------------------------------------------------------------------------------------------
+//  BookmarkStepRow — rows 1e and 2e: one nzbridge bookmark's settings. Run saves them
+//  (tbm_bookmarks) for the next click on the installed bookmark; "Copy bookmark" copies the
+//  loader bookmark, installed once. Processed shows what the next click will do. The saved
+//  settings are re-read when the window regains focus (a gap fill moves "Gap from" on while the
+//  user is on the nzbridge tab); boxes changed but not yet saved are left alone.
+//  Params:
+//    bookmark — 'akbc' or 'tracked'
+//    num, label, help — as StepRow
+//    withGap  — show "Gap from" and "Re-check done days" (AKBC only)
+//    disabled — another step is running
+//----------------------------------------------------------------------------------------------
+function BookmarkStepRow({ bookmark, num, label, help, withGap = false, disabled }: {
+  bookmark: BookmarkName
+  num: string
+  label: string
+  help: React.ReactNode
+  withGap?: boolean
+  disabled: boolean
+}) {
+  const [delay, setDelay] = useState<number | ''>(NZB_BOOKMARKLET_DELAY_MS / 1000)
+  const [from, setFrom] = useState('')
+  const [recheck, setRecheck] = useState(false)
+  const [saved, setSaved] = useState<BookmarkSettings | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const [error, setError] = useState('')
+
+  //
+  //  isChanged — a box differs from what is saved. The ref gives the focus listener, set up
+  //  once, the current value
+  //
+  const isChanged = saved !== null &&
+    (delay !== saved.bm_delay_ms / 1000 || from !== (saved.bm_from ?? '') || (from !== '' && recheck !== saved.bm_recheck))
+  const isChangedRef = useRef(false)
+
+  useEffect(() => { isChangedRef.current = isChanged }, [isChanged])
+
+  useEffect(() => {
+    loadSettings()
+    window.addEventListener('focus', handleFocus)
+    return () => window.removeEventListener('focus', handleFocus)
+  }, [])
+
+  //----------------------------------------------------------------------------------------------
+  //  handleFocus — back on this tab: re-read the saved settings unless a change is unsaved
+  //----------------------------------------------------------------------------------------------
+  function handleFocus() {
+    if (!isChangedRef.current) loadSettings()
+  }
+
+  //----------------------------------------------------------------------------------------------
+  //  showSettings — puts saved settings in the boxes
+  //----------------------------------------------------------------------------------------------
+  function showSettings(settings: BookmarkSettings) {
+    setSaved(settings)
+    setDelay(settings.bm_delay_ms / 1000)
+    setFrom(settings.bm_from ?? '')
+    setRecheck(settings.bm_recheck)
+  }
+
+  //----------------------------------------------------------------------------------------------
+  //  loadSettings — reads the saved settings
+  //----------------------------------------------------------------------------------------------
+  async function loadSettings() {
+    try {
+      const settings = await getBookmarkSettings(bookmark)
+      showSettings(settings)
+      setError('')
+    } catch (err) {
+      setError(String(err))
+    }
+  }
+
+  //----------------------------------------------------------------------------------------------
+  //  handleSave — Run: saves the boxes; an empty delay saves the normal one
+  //----------------------------------------------------------------------------------------------
+  async function handleSave() {
+    setSaving(true)
+    setError('')
+    try {
+      const bm_delay_ms = delay === '' ? NZB_BOOKMARKLET_DELAY_MS : delay * 1000
+      const settings = await saveBookmarkSettings(bookmark, { bm_delay_ms, bm_from: from || null, bm_recheck: recheck })
+      showSettings(settings)
+    } catch (err) {
+      setError(String(err))
+    }
+    setSaving(false)
+  }
+
+  //----------------------------------------------------------------------------------------------
+  //  handleCopy — copies the loader bookmark for this server to the clipboard
+  //----------------------------------------------------------------------------------------------
+  async function handleCopy() {
+    setCopied(false)
+    setError('')
+    try {
+      const response = await fetch(`/api/build/bookmark-loader?bookmark=${bookmark}`)
+      const json = await response.json() as { bookmarklet?: string; error?: string }
+      if (!response.ok || !json.bookmarklet) throw new Error(json.error ?? `HTTP ${response.status}`)
+      await navigator.clipboard.writeText(json.bookmarklet)
+      setCopied(true)
+    } catch (err) {
+      setError(`Could not copy the bookmark: ${String(err)}`)
+    }
+  }
+
+  const showRecheck = withGap && from !== ''
+  const copyLabel = copied ? 'Copied' : 'Copy bookmark'
+  const recheckName = `bookmark_recheck_${bookmark}`
+  const savedRecheck = saved?.bm_recheck ? ', re-checking done days' : ''
+  const savedMode = saved?.bm_from ? `gap fill from ${saved.bm_from}${savedRecheck}` : withGap ? 'normal catch-up' : 'all players'
+  const savedText = saved ? `Next click: ${savedMode}, ${saved.bm_delay_ms / 1000} s delay` : undefined
+  const processed = (
+    <>
+      {savedText}
+      {isChanged && <span className='ml-1 text-orange-600'>— changed, click Run to save</span>}
+    </>
+  )
+  const extra = (
+    <>
+      {withGap && (
+        <span className='ml-2 inline-flex items-center gap-1 font-normal'>
+          <span className='text-gray-500'>Gap from:</span>
+          <MyInput type='date' value={from} onChange={e => setFrom(e.target.value)}
+            overrideClass='rounded border border-gray-300 px-1 py-0.5 text-xs h-auto md:h-auto' />
+        </span>
+      )}
+      {showRecheck && (
+        <span className='ml-2 inline-flex items-center gap-1 font-normal'>
+          <span className='text-gray-500'>Re-check done days:</span>
+          <MyToggle inputName={recheckName} inputValue={recheck} onChange={e => setRecheck(e.target.checked)} />
+        </span>
+      )}
+      <span className='ml-2 inline-flex items-center gap-1 font-normal'>
+        <span className='text-gray-500'>Delay (s):</span>
+        <MyInputNumeric value={delay} onChange={v => setDelay(v ?? '')} min={NZB_BOOKMARKLET_DELAY_MIN_MS / 1000} clampOnBlur
+          overrideClass='w-12 rounded border border-gray-300 px-1 py-0.5 text-xs h-auto md:h-auto' />
+      </span>
+      <MyButton onClick={handleCopy}
+        overrideClass='ml-2 h-auto md:h-auto bg-transparent hover:bg-transparent text-blue-600 hover:text-blue-800 border border-blue-300 px-1.5 py-0.5 text-xs leading-none'>
+        {copyLabel}
+      </MyButton>
+    </>
+  )
+
+  return (
+    <StepRow
+      num={num} label={label} extra={extra} help={help} processed={processed} error={error || undefined}
+      run={{ onClick: handleSave, disabled: disabled || saving, active: saving }}
+    />
   )
 }
 
@@ -654,11 +910,6 @@ export default function PipelineTable() {
   //  AKBC-only (winds the discovery start point back for historical reprocessing).
   //
   const [scrapeFromDate, setScrapeFromDate] = useState('')
-  //
-  //  Row 1e's gap From date: empty = the normal AKBC bookmark; set = a gap-fill bookmark
-  //  starting at that day. Separate from scrapeFromDate, which defaults to MAX(se_date).
-  //
-  const [bookmarkFromDate, setBookmarkFromDate] = useState('')
   const [pipelineToDate, setPipelineToDate] = useState('')
 
   //
@@ -795,25 +1046,6 @@ export default function PipelineTable() {
   }
 
   //----------------------------------------------------------------------------------------------
-  //  handleCopyBookmarklet — 1e's / 2e's Run: gets the bookmarklet built for this server
-  //  through the shared run() flow, then copies it to the clipboard (a clipboard failure is
-  //  shown in the row's Error cell)
-  //  Params:
-  //    key  — the results key, 'akbc-bookmarklet' or 'tracked-bookmarklet'
-  //    path — the route that builds it, /api/build/<key> (1e adds ?from= for a gap fill)
-  //----------------------------------------------------------------------------------------------
-  async function handleCopyBookmarklet(key: string, path: string) {
-    const data = await run(key, path, async () => {})
-    const bookmarklet = data && typeof data.bookmarklet === 'string' ? data.bookmarklet : null
-    if (!bookmarklet) return
-    try {
-      await navigator.clipboard.writeText(bookmarklet)
-    } catch (err) {
-      setResults(prev => ({ ...prev, [key]: { data: null, error: `Could not copy to the clipboard: ${String(err)}` } }))
-    }
-  }
-
-  //----------------------------------------------------------------------------------------------
   //  clubDateParams — the ?group=akbc[&from_date&to_date] query string for the AKBC build
   //  steps, taken from the passed scrape result or the last stored one
   //----------------------------------------------------------------------------------------------
@@ -934,24 +1166,14 @@ export default function PipelineTable() {
   //  and table structure lives in StepRow / StepTable, so all three render identically.
   //----------------------------------------------------------------------------------------------
   function akbcRows() {
-    const rc = results['scrape-club'], sc = results['sessions-club'], rr = results['results-club'], imp = results['import-akbc'], bm = results['akbc-bookmarklet']
-    const bmKind = bm?.data?.from ? `gap-fill bookmark from ${String(bm.data.from)}` : 'bookmark'
-    const bmProcessed = bm?.data ? <span>Copied — {bmKind} for {String(bm.data.base)} ({n(bm.data.length as number)} chars)</span> : undefined
-    const akbcBookmarkletPath = bookmarkFromDate ? `/api/build/akbc-bookmarklet?from=${bookmarkFromDate}` : '/api/build/akbc-bookmarklet'
-    const bmFromInput = (
-      <span className='ml-2 inline-flex items-center gap-1 font-normal'>
-        <span className='text-gray-500'>Gap from:</span>
-        <MyInput type='date' value={bookmarkFromDate} onChange={e => setBookmarkFromDate(e.target.value)}
-          overrideClass='rounded border border-gray-300 px-1 py-0.5 text-xs h-auto md:h-auto' />
-      </span>
-    )
+    const rc = results['scrape-club'], sc = results['sessions-club'], rr = results['results-club'], imp = results['import-akbc']
     return (
       <>
         <StepRow
           num='1a.' label='Scrape AKBC'
           help={<MyHelpStep
             title='1a. Scrape AKBC'
-            input={[`nzbridge.co.nz — club results search (club ${BRIDGE_CLUB_ID}) for each day from the last built session date to today (or the To date, if set)`]}
+            input={[`nzbridge.co.nz — club results search (club ${AKBC_CLUB_NZB}) for each day from the last built session date to today (or the To date, if set)`]}
             processing="Truncates ts1_sessions and ts2_results (start of a new coordinated run), then finds every AKBC run_id not yet in tse_sessions or ts1_sessions via the club-by-date search. For each missing run_id, fetches its results page and writes the session header to ts1_sessions and each pair's score to ts2_results, creating any new player by name as needed."
             output={[
               'ts1_sessions — one row per discovered session: date, club, event name, score type, tournament code',
@@ -969,7 +1191,7 @@ export default function PipelineTable() {
           help={<MyHelpStep
             title='1b. Build Sessions — AKBC batch'
             input={['ts1_sessions — rows with a date, not yet in tse_sessions, filtered to the AKBC scrape\'s date range']}
-            processing='Inserts one tse_sessions row per ts1_sessions row (skipped if already present), deriving day-of-week from the date, MP/VP scoring type from the score type, and translating a couple of club name variants. Scoped to the same from/to date range as the preceding Scrape AKBC step — an explicit safeguard.'
+            processing='Inserts one tse_sessions row per ts1_sessions row (skipped if already present), deriving day-of-week from the date, MP/VP scoring type from the score type, and se_club_nzb from s1_club_nzb (a session already built with No club takes the club number a later import found). Scoped to the same from/to date range as the preceding Scrape AKBC step — an explicit safeguard.'
             output={['tse_sessions — one row per session']}
             consumers={['Step 1c Build Results — joins tse_sessions for date/scoring context', 'Home/Rankings pages — session listings']}
           />}
@@ -1011,27 +1233,23 @@ export default function PipelineTable() {
           error={imp?.error ?? undefined}
           run={{ onClick: handleChooseImportFile, disabled: anyRunning, active: running === 'import-akbc' }}
         />
-        <StepRow
+        <BookmarkStepRow
+          bookmark='akbc' withGap disabled={anyRunning}
           num='1e.' label='Browser bookmarklet — AKBC'
-          extra={bmFromInput}
           help={<MyHelpStep
             title='1e. Browser bookmarklet — AKBC'
             input={[`Your own browser tab on ${NZB_ORIGIN} (Cloudflare lets your browser through), one day's AKBC search at a time`]}
-            processing={`Run copies a bookmark for THIS server (local or prod — copy it once from each, and name the bookmarks e.g. "RS7 AKBC → local" / "RS7 AKBC → prod"). Install: right-click the bookmarks bar → Add page / Add bookmark, paste the copied text as the URL. Use: open any ${NZB_ORIGIN} page, click the bookmark. It asks this server for the next missing AKBC day (last session date + 1, never past yesterday), fetches that day's search in your tab, and posts it to the same import as 1d — up to ${AKBC_BOOKMARKLET_MAX_DAYS} days per click, ${NZB_BOOKMARKLET_DELAY_MS / 1000} s between nzbridge fetches. The box at the top right of the nzbridge page lists the days up front and updates each as it goes. A day with no sessions is skipped. A busy day (the search hits nzbridge's 100-row limit) is searched again with "Exclude 0 Masterpoints" to find every session, then each session's own page is imported. Any other error stops it. Each import is logged as its own step 1 row. GAP FILL: the normal bookmark only goes forward from the latest stored AKBC day, so a missed stretch is never revisited. To load one, set "Gap from" to its first day and Run — this copies a gap-fill bookmark (save it separately, e.g. "RS7 AKBC gap → local"). Each click loads up to ${AKBC_BOOKMARKLET_MAX_DAYS} days from there, remembering in the nzbridge tab where it got to, until it reaches the normal start day, then says "gap filled". Sessions already stored are skipped. Then clear "Gap from" and use the normal bookmark again.`}
+            processing={`INSTALL ONCE: "Copy bookmark" copies a bookmark for THIS server; add it to the bookmarks bar (right-click → Add page / Add bookmark) with the copied text as the URL. It never needs copying again: each click fetches its current code and settings from this server. Run saves the settings beside it for the next click. Use: open any ${NZB_ORIGIN} page, click the bookmark. It asks this server for the next missing AKBC day (last session date + 1, never past yesterday), fetches that day's search in your tab, and posts it to the same import as 1d — up to ${AKBC_BOOKMARKLET_MAX_DAYS} days per click, ${NZB_BOOKMARKLET_DELAY_MS / 1000} s between nzbridge fetches. The box at the top right of the nzbridge page lists the days up front and updates each as it goes. A day with no sessions is skipped. A busy day (the search hits nzbridge's 100-row limit) is searched again with "Exclude 0 Masterpoints", then each session on that list is imported from its own page, with all its pairs. If that list also reaches 100 rows, the sessions on it are loaded and the click carries on. Any other error stops it. Each import is logged as its own step 1 row. GAP FILL: the normal catch-up only goes forward from the latest stored AKBC day, so a missed stretch is never revisited. To load one, set "Gap from" to its first day and click Run. Each click then loads up to ${AKBC_BOOKMARKLET_MAX_DAYS} days, moving "Gap from" on, until it says "gap filled" and clears it; the next click is the normal catch-up. Sessions already stored are skipped, and so are days already searched, unless "Re-check done days" is on. DELAY: "Delay (s)" is the pause between nzbridge fetches (normal ${NZB_BOOKMARKLET_DELAY_MS / 1000}, least ${NZB_BOOKMARKLET_DELAY_MIN_MS / 1000}).`}
             output={['ts1_sessions / ts2_results / tse_sessions / tpa_partners / tre_results — as 1d, one day per import']}
             consumers={['Steps 3–5 (Finish tab) — run them after catching up']}
           />}
-          processed={bmProcessed}
-          error={bm?.error ?? undefined}
-          run={{ onClick: () => handleCopyBookmarklet('akbc-bookmarklet', akbcBookmarkletPath), disabled: anyRunning, active: running === 'akbc-bookmarklet' }}
         />
       </>
     )
   }
 
   function trackedRows() {
-    const st = results['scrape-tracked'], se = results['sessions-tracked'], re = results['results-tracked'], tbm = results['tracked-bookmarklet']
-    const tbmProcessed = tbm?.data ? <span>Copied — bookmark for {String(tbm.data.base)} ({n(tbm.data.length as number)} chars)</span> : undefined
+    const st = results['scrape-tracked'], se = results['sessions-tracked'], re = results['results-tracked']
     return (
       <>
         <StepRow
@@ -1073,18 +1291,16 @@ export default function PipelineTable() {
           error={re?.error ?? undefined}
           run={{ onClick: () => handleResultsTracked(), disabled: anyRunning, active: running === 'results-tracked' }}
         />
-        <StepRow
+        <BookmarkStepRow
+          bookmark='tracked' disabled={anyRunning}
           num='2e.' label='Browser bookmarklet — Tracked'
           help={<MyHelpStep
             title='2e. Browser bookmarklet — Tracked'
             input={[`Your own browser tab on ${NZB_ORIGIN} (Cloudflare lets your browser through) — each tracked player's online-points page, then each missing session's page`]}
-            processing={`Run copies a bookmark for THIS server (name it e.g. "RS7 Tracked → local"). Install and use exactly like 1e. Each click is one batch: for every tracked player (by name) it fetches their online-points page, logs the player's Summary row (sessions on the page, how many missing — a run_id already in tse_sessions or ts1_sessions is skipped, no date filter), then fetches each missing session's page and imports it (built straight into tse_sessions / tre_results). At most ${TRACKED_BOOKMARKLET_MAX_SESSIONS} session pages per click, ${NZB_BOOKMARKLET_DELAY_MS / 1000} s between nzbridge fetches — the remaining players show "next click"; click again and it carries on (stored sessions drop out). The click's totals are logged as the batch's step 2 row.`}
+            processing={`Install once with "Copy bookmark" and use exactly like 1e; Run saves the delay for the next click. Each click is one batch: for every tracked player (by name) it fetches their online-points page, logs the player's Summary row (sessions on the page, how many missing — a run_id already in tse_sessions or ts1_sessions is skipped, no date filter), then fetches each missing session's page and imports it (built straight into tse_sessions / tre_results). At most ${TRACKED_BOOKMARKLET_MAX_SESSIONS} session pages per click, ${NZB_BOOKMARKLET_DELAY_MS / 1000} s between nzbridge fetches (or the "Delay (s)" saved here) — the remaining players show "next click"; click again and it carries on (stored sessions drop out). The click's totals are logged as the batch's step 2 row.`}
             output={['ts1_sessions / ts2_results / tse_sessions / tpa_partners / tre_results — one session per import', 'tpl_players — new player rows created on demand']}
             consumers={['Steps 3–5 (Finish tab) — run them after catching up']}
           />}
-          processed={tbmProcessed}
-          error={tbm?.error ?? undefined}
-          run={{ onClick: () => handleCopyBookmarklet('tracked-bookmarklet', '/api/build/tracked-bookmarklet'), disabled: anyRunning, active: running === 'tracked-bookmarklet' }}
         />
       </>
     )
@@ -1273,6 +1489,7 @@ export default function PipelineTable() {
       </>
       )}
 
+      {activeTab === 'akbc'    && <AkbcDaysTable refreshKey={refreshKey} />}
       {activeTab === 'akbc'    && renderPanel('akbc')}
       {activeTab === 'tracked' && renderPanel('tracked')}
       {activeTab === 'finish'  && renderPanel('finish')}

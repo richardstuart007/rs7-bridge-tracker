@@ -12,6 +12,14 @@
 //    SESSIONS_MIN_OPTIONS_* constants back the `*MinFor` helpers that seed the component's
 //    useState. All declarations hoist, so the arrangement is cosmetic. Flagged for a separate
 //    review.
+//
+//  3) CHANGE HISTORY
+//    2026-12-12 — club by number: the club filter holds cl_club_nzb (sent as ?club_nzb=), the
+//                 club column shows cl_club; data dictionary names (score_type, player_nzb,
+//                 pl_player_nzb1/2) on state, URL params and row fields
+//    2026-12-13 — Tracked column, filter and dots removed (owner-only); HeaderTypeahead exported
+//                 for the home page's player search, with onSelect also passing the plid and
+//                 optional inputClass / listClass
 //==============================================================================================
 
 import { useState, useEffect, useRef } from 'react'
@@ -20,8 +28,7 @@ import { searchAllPlayers } from '@/src/lib/actions/players'
 import { ClubSelect, GradeSelect } from '@/src/ui/shared/LookupSelects'
 import { TableEmptyRow } from '@/src/ui/shared/TableEmptyRow'
 import { NumberFilterInput } from '@/src/ui/shared/NumberFilterInput'
-import { FilterTracked } from '@/src/ui/shared/FilterTracked'
-import { ScoringTypeSelect, formatScoringValue, scoringAvgLabel } from '@/src/ui/shared/ScoringTypeSelects'
+import { ScoreTypeSelect, formatScoreValue, scoreTypeAvgLabel } from '@/src/ui/shared/ScoreTypeSelects'
 import { MyButton } from 'rs7-shared/MyButton'
 import { MyInput } from 'rs7-shared/MyInput'
 import MySelect from 'rs7-shared/MySelect'
@@ -32,7 +39,7 @@ import { isSelectionFiltering } from 'rs7-shared/isSelectionFiltering'
 import { myMergeClasses } from 'rs7-shared/MyMergeClasses'
 import {
   BACK_KEY, SCORING_TYPES, ROWS_PER_PAGE, FILTER_DEBOUNCE_MS, WIDTH_SESSIONS_MIN, WIDTH_SCORING, WIDTH_NZB, WIDTH_PAID,
-  WIDTH_TOURNAMENT_TYPE, WIDTH_TRACKED,
+  WIDTH_TOURNAMENT_TYPE,
   MIN_RANKING_SESSIONS_MP, MIN_RANKING_SESSIONS_VP, MIN_RANKING_SESSIONS_XIMP,
   MIN_RANKING_SESSIONS_PARTNER_MP, MIN_RANKING_SESSIONS_PARTNER_VP, MIN_RANKING_SESSIONS_PARTNER_XIMP
 } from '@/src/lib/constants'
@@ -40,53 +47,51 @@ import {
 interface PlayerRow {
   pl_plid: number
   pl_name: string
-  pl_nzb: number
-  a1_avg: number
+  pl_player_nzb: number
+  a1_score_avg: number
   a1_sessions: number
   a1_avg_rank: number | null
   pl_grade: string
-  pl_club: string
-  pl_tracked: boolean
+  pl_club_nzb: number
+  cl_club: string | null
 }
 
 interface PartnershipRow {
   pa_paid: number
   a2_sessions: number
-  a2_avg: number
+  a2_score_avg: number
   a2_avg_rank: number | null
   pl_plid1: number
   pl_name1: string
-  pl_tracked1: boolean
-  pl_nzb1: number
+  pl_player_nzb1: number
   pl_plid2: number
   pl_name2: string
-  pl_tracked2: boolean
-  pl_nzb2: number
+  pl_player_nzb2: number
 }
 
 interface PlayerSearchRow {
   pl_plid: number
   pl_name: string
   pl_grade: string
-  pl_club: string
-}
-
-//----------------------------------------------------------------------------------------------
-//  isTracked — true for any of the shapes pl_tracked can arrive as (true / 't' / 'true' / 1)
-//----------------------------------------------------------------------------------------------
-function isTracked(v: unknown): boolean {
-  return v === true || v === 't' || v === 'true' || v === 1
+  cl_club: string | null
 }
 
 //----------------------------------------------------------------------------------------------
 //  HeaderTypeahead — a compact player-name typeahead sized for a table-header cell (no label,
-//  no container); debounced searchAllPlayers, click a suggestion to select
+//  no container); debounced searchAllPlayers, click a suggestion to select. Also the home
+//  page's player search.
+//  Params: placeholder; onSelect — called with the picked player's name and plid; onClear;
+//          inputClass / listClass — optional extra classes for the input and the dropdown
 //----------------------------------------------------------------------------------------------
-function HeaderTypeahead({ placeholder, onSelect, onClear }: {
+export function HeaderTypeahead({ placeholder, onSelect, onClear, inputClass = '', listClass = 'w-64' }: {
   placeholder: string
-  onSelect: (name: string) => void
+  onSelect: (name: string, plid: number) => void
   onClear: () => void
+  inputClass?: string
+  listClass?: string
 }) {
+  const inputCls = myMergeClasses('w-full rounded border border-gray-300 px-2 md:px-2 py-0.5 text-xs font-normal h-auto md:h-auto', inputClass)
+  const listCls = `absolute left-0 z-50 mt-0.5 rounded border border-gray-200 bg-white shadow-lg divide-y divide-gray-100 max-h-60 overflow-auto ${listClass}`
   const [value, setValue] = useState('')
   const [suggestions, setSuggestions] = useState<PlayerSearchRow[]>([])
   const [searching, setSearching] = useState(false)
@@ -123,7 +128,7 @@ function HeaderTypeahead({ placeholder, onSelect, onClear }: {
         onFocus={() => { if (suggestions.length > 0) setOpen(true) }}
         onBlur={() => setTimeout(() => setOpen(false), 150)}
         placeholder={placeholder}
-        overrideClass='w-full rounded border border-gray-300 px-2 py-0.5 text-xs font-normal h-auto md:h-auto'
+        overrideClass={inputCls}
         autoComplete='off'
       />
       {searching && <span className='absolute right-2 top-1/2 -translate-y-1/2 text-xs text-gray-400'>…</span>}
@@ -134,17 +139,17 @@ function HeaderTypeahead({ placeholder, onSelect, onClear }: {
         </MyButton>
       )}
       {open && suggestions.length > 0 && (
-        <ul className='absolute left-0 z-50 mt-0.5 w-64 rounded border border-gray-200 bg-white shadow-lg divide-y divide-gray-100 max-h-60 overflow-auto'>
+        <ul className={listCls}>
           {suggestions.map(p => (
             <li key={p.pl_plid}>
               <MyButton
                 type='button'
                 overrideClass='flex w-full items-center justify-between px-3 py-1.5 hover:bg-gray-50 text-xs text-left bg-white hover:text-current text-gray-900 h-auto md:h-auto rounded-none'
                 onMouseDown={e => e.preventDefault()}
-                onClick={() => { setValue(p.pl_name); setSelected(p.pl_name); setOpen(false); onSelect(p.pl_name) }}
+                onClick={() => { setValue(p.pl_name); setSelected(p.pl_name); setOpen(false); onSelect(p.pl_name, p.pl_plid) }}
               >
                 <span className='font-medium text-gray-900'>{p.pl_name}</span>
-                <span className='text-gray-400'>{[p.pl_grade, p.pl_club].filter(Boolean).join(' · ')}</span>
+                <span className='text-gray-400'>{[p.pl_grade, p.cl_club].filter(Boolean).join(' · ')}</span>
               </MyButton>
             </li>
           ))}
@@ -179,12 +184,12 @@ const SEL_CLS = 'w-full rounded border border-gray-300 px-1 py-0.5 text-xs font-
 //  and default for the Players tab, matching statsCompute.ts's per-scoring
 //  MIN_RANKING_SESSIONS_* floor
 //----------------------------------------------------------------------------------------------
-function playersSessionsMinOptionsFor(scoring: string): number[] {
-  return scoring === 'XIMP' ? SESSIONS_MIN_OPTIONS_XIMP : SESSIONS_MIN_OPTIONS_STANDARD
+function playersSessionsMinOptionsFor(score_type: string): number[] {
+  return score_type === 'XIMP' ? SESSIONS_MIN_OPTIONS_XIMP : SESSIONS_MIN_OPTIONS_STANDARD
 }
-function playersDefaultMinFor(scoring: string): number {
-  if (scoring === 'MP') return MIN_RANKING_SESSIONS_MP
-  if (scoring === 'VP') return MIN_RANKING_SESSIONS_VP
+function playersDefaultMinFor(score_type: string): number {
+  if (score_type === 'MP') return MIN_RANKING_SESSIONS_MP
+  if (score_type === 'VP') return MIN_RANKING_SESSIONS_VP
   return MIN_RANKING_SESSIONS_XIMP
 }
 
@@ -192,12 +197,12 @@ function playersDefaultMinFor(scoring: string): number {
 //  partnersSessionsMinOptionsFor / partnersDefaultMinFor — same idea for the Partnerships tab,
 //  matching statsCompute.ts's per-scoring MIN_RANKING_SESSIONS_PARTNER_* floor
 //----------------------------------------------------------------------------------------------
-function partnersSessionsMinOptionsFor(scoring: string): number[] {
-  return scoring === 'XIMP' ? PARTNER_SESSIONS_MIN_OPTIONS_XIMP : PARTNER_SESSIONS_MIN_OPTIONS_STANDARD
+function partnersSessionsMinOptionsFor(score_type: string): number[] {
+  return score_type === 'XIMP' ? PARTNER_SESSIONS_MIN_OPTIONS_XIMP : PARTNER_SESSIONS_MIN_OPTIONS_STANDARD
 }
-function partnersDefaultMinFor(scoring: string): number {
-  if (scoring === 'MP') return MIN_RANKING_SESSIONS_PARTNER_MP
-  if (scoring === 'VP') return MIN_RANKING_SESSIONS_PARTNER_VP
+function partnersDefaultMinFor(score_type: string): number {
+  if (score_type === 'MP') return MIN_RANKING_SESSIONS_PARTNER_MP
+  if (score_type === 'VP') return MIN_RANKING_SESSIONS_PARTNER_VP
   return MIN_RANKING_SESSIONS_PARTNER_XIMP
 }
 
@@ -231,7 +236,7 @@ function TopNSelect({ value, onChange }: { value: number; onChange: (v: number) 
 
 export default function RankingsPageClient() {
   const restoredRef = useRef(false)
-  const [scoring, setScoring] = useState<(typeof SCORING_TYPES)[number]>('MP')
+  const [score_type, setScore_type] = useState<(typeof SCORING_TYPES)[number]>('MP')
   const [playersMin, setPlayersMin] = useState(playersDefaultMinFor('MP'))
   const [partnersMin, setPartnersMin] = useState(partnersDefaultMinFor('MP'))
   const [group, setGroup] = useState<Group>('all')
@@ -248,12 +253,11 @@ export default function RankingsPageClient() {
   // Player column filters
   const [topN, setTopN] = useState(0)
   const [filter_name, setFilter_name] = useState('')
-  const [filter_nzb, setFilter_nzb] = useState('')
+  const [filter_player_nzb, setFilter_player_nzb] = useState('')
   const [filter_grade, setFilter_grade] = useState<Set<string>>(new Set())
-  const [filter_club,  setFilter_club]  = useState<Set<string>>(new Set())
+  const [filter_club_nzb,  setFilter_club_nzb]  = useState<Set<string>>(new Set())
   const [gradeOptions, setGradeOptions] = useState<string[]>([])
   const [clubOptions,  setClubOptions]  = useState<string[]>([])
-  const [filter_tracked, setFilter_tracked] = useState(false)
   const [playersPage, setPlayersPage] = useState(1)
   const [playersItemsPerPage, setPlayersItemsPerPage] = useState(ROWS_PER_PAGE)
 
@@ -261,10 +265,9 @@ export default function RankingsPageClient() {
   const [partnerTopN, setPartnerTopN] = useState(0)
   const [filter_name1, setFilter_name1] = useState('')
   const [filter_name2, setFilter_name2] = useState('')
-  const [filter_nzb1, setFilter_nzb1] = useState('')
-  const [filter_nzb2, setFilter_nzb2] = useState('')
+  const [filter_player_nzb1, setFilter_player_nzb1] = useState('')
+  const [filter_player_nzb2, setFilter_player_nzb2] = useState('')
   const [filter_paid, setFilter_paid] = useState('')
-  const [filter_tracked_partners, setFilter_tracked_partners] = useState(false)
   const [partnersPage, setPartnersPage] = useState(1)
   const [partnersItemsPerPage, setPartnersItemsPerPage] = useState(ROWS_PER_PAGE)
 
@@ -272,18 +275,18 @@ export default function RankingsPageClient() {
   // scoring resets both tabs' min to that scoring type's own default rather than keeping a
   // value that could exclude every row (e.g. min=30 while viewing XIMP)
   useEffect(() => {
-    setPlayersMin(playersDefaultMinFor(scoring))
-    setPartnersMin(partnersDefaultMinFor(scoring))
-  }, [scoring])
+    setPlayersMin(playersDefaultMinFor(score_type))
+    setPartnersMin(partnersDefaultMinFor(score_type))
+  }, [score_type])
 
   // Reset to page 1 whenever a filter changes
   useEffect(() => {
     if (restoredRef.current) setPlayersPage(1)
-  }, [playersMin, scoring, group, topN, filter_name, filter_nzb, filter_grade, filter_club, gradeOptions.length, clubOptions.length, filter_tracked])
+  }, [playersMin, score_type, group, topN, filter_name, filter_player_nzb, filter_grade, filter_club_nzb, gradeOptions.length, clubOptions.length])
 
   useEffect(() => {
     if (restoredRef.current) setPartnersPage(1)
-  }, [partnersMin, scoring, group, partnerTopN, filter_name1, filter_name2, filter_nzb1, filter_nzb2, filter_paid, filter_tracked_partners])
+  }, [partnersMin, score_type, group, partnerTopN, filter_name1, filter_name2, filter_player_nzb1, filter_player_nzb2, filter_paid])
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -291,22 +294,20 @@ export default function RankingsPageClient() {
         setLoading(true)
         setError(null)
         try {
-          const params = new URLSearchParams({ playersMin: String(playersMin), partnersMin: String(partnersMin), scoring, group })
+          const params = new URLSearchParams({ playersMin: String(playersMin), partnersMin: String(partnersMin), score_type, group })
           if (filter_name) params.set('name', filter_name)
-          if (filter_nzb) params.set('nzb', filter_nzb)
+          if (filter_player_nzb) params.set('player_nzb', filter_player_nzb)
           if (isSelectionFiltering([...filter_grade], gradeOptions.length)) params.set('grades', [...filter_grade].join(','))
-          if (isSelectionFiltering([...filter_club], clubOptions.length))   params.set('clubs', [...filter_club].join(','))
-          if (filter_tracked) params.set('tracked', 'true')
+          if (isSelectionFiltering([...filter_club_nzb], clubOptions.length))   params.set('club_nzb', [...filter_club_nzb].join(','))
           if (topN > 0) params.set('playersTopN', String(topN))
           params.set('playersPage', String(playersPage))
           params.set('playersItemsPerPage', String(playersItemsPerPage))
 
           if (filter_name1) params.set('name1', filter_name1)
           if (filter_name2) params.set('name2', filter_name2)
-          if (filter_nzb1) params.set('nzb1', filter_nzb1)
-          if (filter_nzb2) params.set('nzb2', filter_nzb2)
+          if (filter_player_nzb1) params.set('player_nzb1', filter_player_nzb1)
+          if (filter_player_nzb2) params.set('player_nzb2', filter_player_nzb2)
           if (filter_paid) params.set('paid', filter_paid)
-          if (filter_tracked_partners) params.set('partnerTracked', 'true')
           if (partnerTopN > 0) params.set('partnersTopN', String(partnerTopN))
           params.set('partnersPage', String(partnersPage))
           params.set('partnersItemsPerPage', String(partnersItemsPerPage))
@@ -325,9 +326,9 @@ export default function RankingsPageClient() {
       })()
     }, FILTER_DEBOUNCE_MS)
     return () => clearTimeout(timer)
-  }, [playersMin, partnersMin, scoring, group, topN, filter_name, filter_nzb, filter_grade, filter_club, gradeOptions.length, clubOptions.length,
-      filter_tracked, playersPage, playersItemsPerPage,
-      filter_name1, filter_name2, filter_nzb1, filter_nzb2, filter_paid, filter_tracked_partners, partnerTopN, partnersPage, partnersItemsPerPage])
+  }, [playersMin, partnersMin, score_type, group, topN, filter_name, filter_player_nzb, filter_grade, filter_club_nzb, gradeOptions.length, clubOptions.length,
+      playersPage, playersItemsPerPage,
+      filter_name1, filter_name2, filter_player_nzb1, filter_player_nzb2, filter_paid, partnerTopN, partnersPage, partnersItemsPerPage])
 
   // Shared styles
   const thF = 'px-2 pt-2 pb-1 bg-white align-bottom'                     // filter row cell
@@ -395,7 +396,7 @@ export default function RankingsPageClient() {
                   <TopNSelect value={topN} onChange={setTopN} />
                 </th>
                 <th className={`${thF} text-right ${WIDTH_NZB}`}>
-                  <NumberFilterInput value={filter_nzb} onChange={setFilter_nzb} placeholder='NZ#' overrideClass={WIDTH_NZB} />
+                  <NumberFilterInput value={filter_player_nzb} onChange={setFilter_player_nzb} placeholder='NZ#' overrideClass={WIDTH_NZB} />
                 </th>
                 <th className={thF}>
                   <HeaderTypeahead
@@ -404,29 +405,25 @@ export default function RankingsPageClient() {
                     onClear={() => setFilter_name('')}
                   />
                 </th>
-                <th className={`${thF} text-right ${WIDTH_SCORING}`}><ScoringTypeSelect value={scoring} onChange={v => setScoring(v as (typeof SCORING_TYPES)[number])} overrideClass={myMergeClasses(sel, `${WIDTH_SCORING} text-right h-auto md:h-auto`)} /></th>
-                <th className={`${thF} text-right ${WIDTH_SESSIONS_MIN}`}><SessionsMinSelect value={playersMin} options={playersSessionsMinOptionsFor(scoring)} onChange={setPlayersMin} /></th>
+                <th className={`${thF} text-right ${WIDTH_SCORING}`}><ScoreTypeSelect value={score_type} onChange={v => setScore_type(v as (typeof SCORING_TYPES)[number])} overrideClass={myMergeClasses(sel, `${WIDTH_SCORING} text-right h-auto md:h-auto`)} /></th>
+                <th className={`${thF} text-right ${WIDTH_SESSIONS_MIN}`}><SessionsMinSelect value={playersMin} options={playersSessionsMinOptionsFor(score_type)} onChange={setPlayersMin} /></th>
                 <th className={thF}>
                   <GradeSelect selected={filter_grade} onChange={setFilter_grade}
                     onOptionsLoaded={opts => { setGradeOptions(opts); setFilter_grade(new Set(opts)) }} />
                 </th>
                 <th className={thF}>
-                  <ClubSelect selected={filter_club} onChange={setFilter_club}
-                    onOptionsLoaded={opts => { setClubOptions(opts); setFilter_club(new Set(opts)) }} />
-                </th>
-                <th className={`${thF} text-center ${WIDTH_TRACKED}`}>
-                  <FilterTracked checked={filter_tracked} onChange={setFilter_tracked} />
+                  <ClubSelect selected={filter_club_nzb} onChange={setFilter_club_nzb}
+                    onOptionsLoaded={opts => { setClubOptions(opts); setFilter_club_nzb(new Set(opts)) }} />
                 </th>
               </tr>
               <tr>
                 <th className={`${thH} text-right`}>#</th>
                 <th className={`${thH} text-right ${WIDTH_NZB}`}>NZ#</th>
                 <th className={`${thH} text-left`}>Name</th>
-                <th className={`${thH} text-right ${WIDTH_SCORING}`}>{scoringAvgLabel(scoring)}</th>
+                <th className={`${thH} text-right ${WIDTH_SCORING}`}>{scoreTypeAvgLabel(score_type)}</th>
                 <th className={`${thH} text-right ${WIDTH_SESSIONS_MIN}`}>Sessions</th>
                 <th className={`${thH} text-left`}>Grade</th>
                 <th className={`${thH} text-left`}>Club</th>
-                <th className={`${thH} text-center`}>Tracked</th>
               </tr>
             </thead>
             <tbody className='divide-y divide-gray-100'>
@@ -434,7 +431,7 @@ export default function RankingsPageClient() {
                 return (
                   <tr key={p.pl_plid} className='hover:bg-gray-50'>
                     <td className='px-3 py-1.5 text-right text-gray-400'>{p.a1_avg_rank ?? '—'}</td>
-                    <td className='px-3 py-1.5 text-right text-gray-500'>{p.pl_nzb || '—'}</td>
+                    <td className='px-3 py-1.5 text-right text-gray-500'>{p.pl_player_nzb || '—'}</td>
                     <td className='px-3 py-1.5'>
                       <Link href={`/player/${p.pl_plid}`} className='text-blue-600 hover:underline'
                         onClick={() => saveBackNav(BACK_KEY)}>
@@ -442,19 +439,16 @@ export default function RankingsPageClient() {
                       </Link>
                     </td>
                     <td className='px-3 py-1.5 text-right font-medium'>
-                      {formatScoringValue(scoring, p.a1_avg)}
+                      {formatScoreValue(score_type, p.a1_score_avg)}
                     </td>
                     <td className='px-3 py-1.5 text-right text-gray-500'>{p.a1_sessions}</td>
                     <td className='px-3 py-1.5 text-gray-500'>{p.pl_grade}</td>
-                    <td className='px-3 py-1.5 text-gray-500'>{p.pl_club}</td>
-                    <td className='px-3 py-1.5 text-center'>
-                      {isTracked(p.pl_tracked) && <span className='inline-block w-2 h-2 rounded-full bg-green-500' />}
-                    </td>
+                    <td className='px-3 py-1.5 text-gray-500'>{p.cl_club}</td>
                   </tr>
                 )
               })}
               {!loading && players.length === 0 && (
-                <TableEmptyRow colSpan={8} message={filter_name ? `No players found for "${filter_name}"` : 'No players found'} />
+                <TableEmptyRow colSpan={7} message={filter_name ? `No players found for "${filter_name}"` : 'No players found'} />
               )}
             </tbody>
           </table>
@@ -485,7 +479,7 @@ export default function RankingsPageClient() {
                   <NumberFilterInput value={filter_paid} onChange={setFilter_paid} placeholder='ID' overrideClass={WIDTH_PAID} />
                 </th>
                 <th className={`${thF} text-right ${WIDTH_NZB}`}>
-                  <NumberFilterInput value={filter_nzb1} onChange={setFilter_nzb1} placeholder='NZ#' overrideClass={WIDTH_NZB} />
+                  <NumberFilterInput value={filter_player_nzb1} onChange={setFilter_player_nzb1} placeholder='NZ#' overrideClass={WIDTH_NZB} />
                 </th>
                 <th className={thF}>
                   <HeaderTypeahead
@@ -495,7 +489,7 @@ export default function RankingsPageClient() {
                   />
                 </th>
                 <th className={`${thF} text-right ${WIDTH_NZB}`}>
-                  <NumberFilterInput value={filter_nzb2} onChange={setFilter_nzb2} placeholder='NZ#' overrideClass={WIDTH_NZB} />
+                  <NumberFilterInput value={filter_player_nzb2} onChange={setFilter_player_nzb2} placeholder='NZ#' overrideClass={WIDTH_NZB} />
                 </th>
                 <th className={thF}>
                   <HeaderTypeahead
@@ -504,11 +498,8 @@ export default function RankingsPageClient() {
                     onClear={() => setFilter_name2('')}
                   />
                 </th>
-                <th className={`${thF} text-right ${WIDTH_SCORING}`}><ScoringTypeSelect value={scoring} onChange={v => setScoring(v as (typeof SCORING_TYPES)[number])} overrideClass={myMergeClasses(sel, `${WIDTH_SCORING} text-right h-auto md:h-auto`)} /></th>
-                <th className={`${thF} text-right ${WIDTH_SESSIONS_MIN}`}><SessionsMinSelect value={partnersMin} options={partnersSessionsMinOptionsFor(scoring)} onChange={setPartnersMin} /></th>
-                <th className={`${thF} text-center ${WIDTH_TRACKED}`}>
-                  <FilterTracked checked={filter_tracked_partners} onChange={setFilter_tracked_partners} />
-                </th>
+                <th className={`${thF} text-right ${WIDTH_SCORING}`}><ScoreTypeSelect value={score_type} onChange={v => setScore_type(v as (typeof SCORING_TYPES)[number])} overrideClass={myMergeClasses(sel, `${WIDTH_SCORING} text-right h-auto md:h-auto`)} /></th>
+                <th className={`${thF} text-right ${WIDTH_SESSIONS_MIN}`}><SessionsMinSelect value={partnersMin} options={partnersSessionsMinOptionsFor(score_type)} onChange={setPartnersMin} /></th>
               </tr>
               <tr>
                 <th className={`${thH} text-right`}>#</th>
@@ -517,9 +508,8 @@ export default function RankingsPageClient() {
                 <th className={`${thH} text-left`}>Player 1</th>
                 <th className={`${thH} text-right ${WIDTH_NZB}`}>NZ#</th>
                 <th className={`${thH} text-left`}>Player 2</th>
-                <th className={`${thH} text-right ${WIDTH_SCORING}`}>{scoringAvgLabel(scoring)}</th>
+                <th className={`${thH} text-right ${WIDTH_SCORING}`}>{scoreTypeAvgLabel(score_type)}</th>
                 <th className={`${thH} text-right ${WIDTH_SESSIONS_MIN}`}>Sessions</th>
-                <th className={`${thH} text-center`}>Tracked</th>
               </tr>
             </thead>
             <tbody className='divide-y divide-gray-100'>
@@ -527,33 +517,28 @@ export default function RankingsPageClient() {
                 <tr key={p.pa_paid} className='hover:bg-gray-50'>
                   <td className='px-3 py-1.5 text-right text-gray-400'>{p.a2_avg_rank ?? '—'}</td>
                   <td className='px-3 py-1.5 text-right text-gray-500'>{p.pa_paid}</td>
-                  <td className='px-3 py-1.5 text-right text-gray-500'>{p.pl_nzb1 || '—'}</td>
+                  <td className='px-3 py-1.5 text-right text-gray-500'>{p.pl_player_nzb1 || '—'}</td>
                   <td className='px-3 py-1.5'>
                     <Link href={`/player/${p.pl_plid1}`} className='text-blue-600 hover:underline'
                       onClick={() => saveBackNav(BACK_KEY)}>
                       {p.pl_name1}
                     </Link>
-                    {isTracked(p.pl_tracked1) && <span className='inline-block w-2 h-2 rounded-full bg-green-500 ml-1 mb-0.5' />}
                   </td>
-                  <td className='px-3 py-1.5 text-right text-gray-500'>{p.pl_nzb2 || '—'}</td>
+                  <td className='px-3 py-1.5 text-right text-gray-500'>{p.pl_player_nzb2 || '—'}</td>
                   <td className='px-3 py-1.5'>
                     <Link href={`/player/${p.pl_plid2}`} className='text-blue-600 hover:underline'
                       onClick={() => saveBackNav(BACK_KEY)}>
                       {p.pl_name2}
                     </Link>
-                    {isTracked(p.pl_tracked2) && <span className='inline-block w-2 h-2 rounded-full bg-green-500 ml-1 mb-0.5' />}
                   </td>
                   <td className='px-3 py-1.5 text-right font-medium'>
-                    {formatScoringValue(scoring, p.a2_avg)}
+                    {formatScoreValue(score_type, p.a2_score_avg)}
                   </td>
                   <td className='px-3 py-1.5 text-right text-gray-500'>{p.a2_sessions}</td>
-                  <td className='px-3 py-1.5 text-center'>
-                    {(isTracked(p.pl_tracked1) || isTracked(p.pl_tracked2)) && <span className='inline-block w-2 h-2 rounded-full bg-green-500' />}
-                  </td>
                 </tr>
               ))}
               {!loading && partnerships.length === 0 && (
-                <TableEmptyRow colSpan={9}
+                <TableEmptyRow colSpan={8}
                   message={(filter_name1 || filter_name2) ? `No partnerships found for "${filter_name1 || filter_name2}"` : 'No partnerships found'} />
               )}
             </tbody>

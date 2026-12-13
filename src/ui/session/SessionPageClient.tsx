@@ -8,6 +8,10 @@
 //
 //    Parameters:
 //      sessionId — the se_seid to display
+//
+//  3) CHANGE HISTORY
+//    2026-12-13 — heading shows the event name, club and tournament type; scores are formatted
+//                 by scoring type (XIMP no longer shown as a percentage)
 //==============================================================================================
 
 import { useState, useEffect } from 'react'
@@ -16,6 +20,7 @@ import Link from 'next/link'
 import MyPaginationFooter from 'rs7-shared/MyPaginationFooter'
 import { MyBackHomeNav } from 'rs7-shared/MyBackHomeNav'
 import { useBackNav, saveBackNav } from 'rs7-shared/useBackNav'
+import { formatScoreValue } from '@/src/ui/shared/ScoreTypeSelects'
 import { BACK_KEY, ROWS_PER_PAGE } from '@/src/lib/constants'
 
 interface SessionRow {
@@ -23,18 +28,21 @@ interface SessionRow {
   se_date: string
   se_day_of_week: string
 
-  se_scoring: string
+  se_score_type: string
   se_run_id: number
+  se_event_name: string
+  se_tournament: string
+  cl_club: string | null
 }
 
 interface ResultRow {
-  re_score: number | null
+  re_score_value: number | null
   plid: number
   pl_name: string
-  pl_nzb: number
+  pl_player_nzb: number
   partner_plid: number
   partner_name: string
-  partner_nzb: number
+  partner_player_nzb: number
 }
 
 export default function SessionPageClient({ sessionId }: { sessionId: number }) {
@@ -95,7 +103,8 @@ export default function SessionPageClient({ sessionId }: { sessionId: number }) 
 
   if (!session) return null
 
-  const dateStr = new Date(session.se_date).toISOString().slice(0, 10)
+  const heading = session.se_event_name || 'Session'
+  const scoreLabel = session.se_score_type === 'MP' ? '%' : session.se_score_type
 
   return (
     <div className='space-y-6'>
@@ -105,13 +114,14 @@ export default function SessionPageClient({ sessionId }: { sessionId: number }) 
           <MyBackHomeNav backPath={backPath} linkClass='text-xs text-blue-600 hover:underline' />
         </div>
         <h1 className='text-xl font-bold text-gray-900'>
-          {dateStr}
+          {heading}
           <span className='ml-3 text-sm font-normal text-gray-400'>#{session.se_run_id}</span>
         </h1>
         <div className='flex flex-wrap gap-4 text-sm text-gray-600 mt-1'>
-          <span>{session.se_day_of_week}</span>
-
-          <span className={session.se_scoring === 'VP' ? 'text-purple-600 font-medium' : ''}>{session.se_scoring}</span>
+          <span>{session.se_day_of_week} {session.se_date}</span>
+          {session.cl_club && <span>{session.cl_club}</span>}
+          {session.se_tournament && <span>Tournament type: {session.se_tournament}</span>}
+          <span className={session.se_score_type === 'VP' ? 'text-purple-600 font-medium' : ''}>{session.se_score_type}</span>
         </div>
       </div>
 
@@ -132,7 +142,7 @@ export default function SessionPageClient({ sessionId }: { sessionId: number }) 
                 <th className='py-1.5 text-left text-xs text-gray-500 font-medium'>NZ#</th>
                 <th className='py-1.5 text-left text-xs text-gray-500 font-medium'>Player 2</th>
                 <th className='py-1.5 text-left text-xs text-gray-500 font-medium'>NZ#</th>
-                <th className='py-1.5 text-right text-xs text-gray-500 font-medium'>{session.se_scoring === 'VP' ? 'VP' : '%'}</th>
+                <th className='py-1.5 text-right text-xs text-gray-500 font-medium'>{scoreLabel}</th>
               </tr>
             </thead>
             <tbody>
@@ -154,18 +164,16 @@ export default function SessionPageClient({ sessionId }: { sessionId: number }) 
                       {r.pl_name}
                     </Link>
                   </td>
-                  <td className='py-1.5 text-xs text-gray-400'>{r.pl_nzb || '—'}</td>
+                  <td className='py-1.5 text-xs text-gray-400'>{r.pl_player_nzb || '—'}</td>
                   <td className='py-1.5'>
                     <Link href={`/player/${r.partner_plid}`} className='text-blue-600 hover:underline'
                       onClick={e => { e.stopPropagation(); saveBackNav(BACK_KEY) }}>
                       {r.partner_name}
                     </Link>
                   </td>
-                  <td className='py-1.5 text-xs text-gray-400'>{r.partner_nzb || '—'}</td>
+                  <td className='py-1.5 text-xs text-gray-400'>{r.partner_player_nzb || '—'}</td>
                   <td className='py-1.5 text-right font-medium'>
-                    {session.se_scoring === 'VP'
-                      ? parseFloat(String(r.re_score)).toFixed(2)
-                      : `${parseFloat(String(r.re_score)).toFixed(2)}%`}
+                    {formatScoreValue(session.se_score_type, r.re_score_value)}
                   </td>
                 </tr>
               )})}

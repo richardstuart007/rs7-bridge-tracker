@@ -38,7 +38,7 @@ const MONTH_MAP: Record<string, string> = {
 // -----------------------------------------------------------------------
 
 export interface ParsedPlayer {
-  nzb: number
+  player_nzb: number
   name: string
   club: string
   rank: string
@@ -74,8 +74,8 @@ export function parsePlayerTableByName(html: string, name: string | null): Parse
     if (cells.length < 10) return
 
     const numberStr = $(cells[1]).text().trim()
-    const nzb = parseInt(numberStr, 10)
-    if (isNaN(nzb)) return
+    const player_nzb = parseInt(numberStr, 10)
+    if (isNaN(player_nzb)) return
 
     const rowName = $(cells[0]).text().trim()
 
@@ -83,9 +83,9 @@ export function parsePlayerTableByName(html: string, name: string | null): Parse
     if (normTarget && rowName.toLowerCase().replace(/\s+/g, ' ').trim() !== normTarget) return
 
     candidates.push({
-      nzb,
+      player_nzb,
       name: rowName || '',
-      club: normaliseClub($(cells[2]).text().trim()),
+      club: cleanClubLabel($(cells[2]).text().trim()),
       rank: $(cells[3]).text().trim(),
       grade: $(cells[5]).text().trim(),
       rating: parseDecimal($(cells[6]).text().trim()),
@@ -98,7 +98,7 @@ export function parsePlayerTableByName(html: string, name: string | null): Parse
   if (candidates.length === 0) return null
 
   // When multiple matches, prefer the lowest NZ bridge number
-  return candidates.reduce((best, c) => c.nzb < best.nzb ? c : best)
+  return candidates.reduce((best, c) => c.player_nzb < best.player_nzb ? c : best)
 }
 
 //----------------------------------------------------------------------------------
@@ -116,16 +116,16 @@ export function parseAllPlayerMatches(html: string, name: string): ParsedPlayer[
     if (cells.length < 10) return
 
     const numberStr = $(cells[1]).text().trim()
-    const nzb = parseInt(numberStr, 10)
-    if (isNaN(nzb)) return
+    const player_nzb = parseInt(numberStr, 10)
+    if (isNaN(player_nzb)) return
 
     const rowName = $(cells[0]).text().trim()
     if (rowName.toLowerCase().replace(/\s+/g, ' ').trim() !== normTarget) return
 
     candidates.push({
-      nzb,
+      player_nzb,
       name: rowName || '',
-      club: normaliseClub($(cells[2]).text().trim()),
+      club: cleanClubLabel($(cells[2]).text().trim()),
       rank: $(cells[3]).text().trim(),
       grade: $(cells[5]).text().trim(),
       rating: parseDecimal($(cells[6]).text().trim()),
@@ -153,12 +153,12 @@ function parseAllRows(html: string): ParsedPlayer[] {
   $('table tr').each((_i, row) => {
     const cells = $(row).find('td')
     if (cells.length < 10) return
-    const nzb = parseInt($(cells[1]).text().trim(), 10)
-    if (isNaN(nzb)) return
+    const player_nzb = parseInt($(cells[1]).text().trim(), 10)
+    if (isNaN(player_nzb)) return
     rows.push({
-      nzb,
+      player_nzb,
       name: $(cells[0]).text().trim(),
-      club: normaliseClub($(cells[2]).text().trim()),
+      club: cleanClubLabel($(cells[2]).text().trim()),
       rank: $(cells[3]).text().trim(),
       grade: $(cells[5]).text().trim(),
       rating: parseDecimal($(cells[6]).text().trim()),
@@ -411,20 +411,38 @@ function extractRunIdFromHref(href: string): number {
 }
 
 // -----------------------------------------------------------------------
-// Club name normalisation
+// Club labels and the club dropdown
 // -----------------------------------------------------------------------
 
-const CLUB_TRANSLATIONS: Record<string, string> = {
-  '2020 Waiheke Bridge Club': 'Waiheke',
+//----------------------------------------------------------------------------------
+//  cleanClubLabel — a club label as shown on a page, trimmed with internal
+//  whitespace collapsed. Only a label: the club itself is stored by its number
+//  (club_nzb), matched against tcl_clubs names by matchClubNzb (clubs.ts)
+//----------------------------------------------------------------------------------
+export function cleanClubLabel(raw: string): string {
+  const label = raw.replace(/\s+/g, ' ').trim()
+  return label
 }
 
 //----------------------------------------------------------------------------------
-//  normaliseClub — trims a raw club name and maps it through CLUB_TRANSLATIONS
-//  (e.g. "2020 Waiheke Bridge Club" → "Waiheke"), passing anything else through
+//  parseClubOptions — every club in a results page's club dropdown
+//  (<select name="mp_filter_club">): nzbridge's club number and its current name.
+//  Options without a numeric value (e.g. "All clubs") are skipped.
+//  Params:
+//    html — the page's full HTML
+//  Returns: { cl_club_nzb, cl_club }[] — empty when the page has no dropdown
 //----------------------------------------------------------------------------------
-export function normaliseClub(raw: string): string {
-  const trimmed = raw.trim()
-  return CLUB_TRANSLATIONS[trimmed] ?? trimmed
+export function parseClubOptions(html: string): { cl_club_nzb: number; cl_club: string }[] {
+  const $ = cheerio.load(html)
+  const clubs: { cl_club_nzb: number; cl_club: string }[] = []
+  $('select[name="mp_filter_club"] option').each((_i, option) => {
+    const value = ($(option).attr('value') ?? '').trim()
+    if (!/^\d+$/.test(value)) return
+    const cl_club = cleanClubLabel($(option).text())
+    if (!cl_club) return
+    clubs.push({ cl_club_nzb: parseInt(value, 10), cl_club })
+  })
+  return clubs
 }
 
 // -----------------------------------------------------------------------
@@ -433,7 +451,7 @@ export function normaliseClub(raw: string): string {
 
 export interface ParsedSessionPair {
   date: string          // ISO YYYY-MM-DD
-  club: string          // normalised
+  club: string          // label as shown (cleanClubLabel)
   eventName: string
   sessionNum: number
   place: string         // e.g. '1', '9='
@@ -460,7 +478,7 @@ export function parseNzSessionPage(html: string): ParsedSessionPair[] {
     const date = parseDMY(dateText)
     if (!date) return
 
-    const club       = normaliseClub($(cells[1]).text().trim())
+    const club       = cleanClubLabel($(cells[1]).text().trim())
     const eventName  = $(cells[2]).text().trim()
     const sessionNum = parseInt($(cells[3]).text().trim(), 10) || 1
     const place      = $(cells[4]).text().trim()

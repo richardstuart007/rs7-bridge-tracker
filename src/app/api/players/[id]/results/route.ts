@@ -1,4 +1,4 @@
-﻿//==============================================================================================
+//==============================================================================================
 //  1) DESCRIPTION
 //    GET — /api/players/[id]/results route handler. Returns every session result row for the
 //    player id in the path (as either partner of the pairing), resolved to session detail and
@@ -15,6 +15,8 @@
 //  3) CHANGE HISTORY
 //    2026-12-10 — returns the rows array again (table_query's { ok, data, error } wrapper was
 //                 being sent as-is); a failed query now returns 500 { error }
+//    2026-12-12 — rows carry club_nzb (se_club_nzb) and club (the name, joined from tcl_clubs);
+//                 scoring → score_type, partner_nzb → partner_player_nzb
 //==============================================================================================
 
 import { NextRequest, NextResponse } from 'next/server'
@@ -43,22 +45,24 @@ export async function GET(
         se_run_id        AS run_id,
         se_date::text    AS date,
         se_day_of_week   AS day_of_week,
-        se_scoring       AS scoring,
-        se_name          AS session_name,
-        se_club          AS club,
+        se_score_type    AS score_type,
+        se_event_name          AS session_name,
+        se_club_nzb      AS club_nzb,
+        cl_club          AS club,
         se_tournament    AS tournament,
         se_event_type    AS event_type,
         se_is_summary    AS is_summary,
-        CASE WHEN se_scoring = 'MP' THEN re_score END AS percentage,
-        CASE WHEN se_scoring = 'VP' THEN re_score END AS vp,
-        CASE WHEN se_scoring = 'XIMP' THEN re_score END AS ximp,
+        CASE WHEN se_score_type = 'MP' THEN re_score_value END AS percentage,
+        CASE WHEN se_score_type = 'VP' THEN re_score_value END AS vp,
+        CASE WHEN se_score_type = 'XIMP' THEN re_score_value END AS ximp,
         CASE WHEN pa_plid1 = $1 THEN pa_plid2 ELSE pa_plid1 END AS partner_id,
         pl_name          AS partner_name,
-        pl_nzb AS partner_nzb,
+        pl_player_nzb    AS partner_player_nzb,
         pl_tracked   AS partner_tracked
       FROM tre_results
       JOIN tse_sessions ON se_seid = re_seid
       JOIN tpa_partners ON pa_paid = re_paid
+      LEFT JOIN tcl_clubs ON cl_club_nzb = se_club_nzb
       LEFT JOIN tpl_players ON pl_plid =
         CASE WHEN pa_plid1 = $1 THEN pa_plid2 ELSE pa_plid1 END
       WHERE (pa_plid1 = $1 OR pa_plid2 = $1)

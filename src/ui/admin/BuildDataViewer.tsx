@@ -106,8 +106,8 @@ function PlayersTab({ sharedFilters, onKeyClick }: TabProps) {
   const [selectedPlayer, setSelectedPlayer] = useState<Row | null>(null)
   const [filter_plid,         setFilter_plid]         = useState(() => sharedFilters.plid?.value ?? '')
   const [filter_name,         setFilter_name]         = useState('')
-  const [filter_nzb, setFilter_nzb] = useState('')
-  const [filter_club,         setFilter_club]         = useState<string[]>([])
+  const [filter_player_nzb, setFilter_player_nzb] = useState('')
+  const [filter_club_nzb,         setFilter_club_nzb]         = useState<string[]>([])
   const [filter_rank,         setFilter_rank]         = useState('')
   const [filter_grade,        setFilter_grade]        = useState<string[]>([])
   const [filter_all_results,  setFilter_all_results]  = useState('all')
@@ -131,14 +131,14 @@ function PlayersTab({ sharedFilters, onKeyClick }: TabProps) {
     onKeyClick({ plid: { value: String(row.pl_plid), label: String(row.pl_name ?? '') } })
   }
 
-  const clubOptions  = Array.from(new Set(players.map(r => String(r.pl_club  ?? '')))).filter(Boolean).sort()
+  const club_nzbOptions  = Array.from(new Set(players.map(r => String(r.pl_club_nzb ?? '')))).filter(Boolean).sort()
   const gradeOptions = Array.from(new Set(players.map(r => String(r.pl_grade ?? '')))).filter(Boolean).sort()
 
   const filteredPlayers = players.filter(r => {
     if (filter_plid && !String(r.pl_plid ?? '').includes(filter_plid)) return false
     if (filter_name && !String(r.pl_name ?? '').toLowerCase().includes(filter_name.toLowerCase())) return false
-    if (filter_nzb && !String(r.pl_nzb ?? '').includes(filter_nzb)) return false
-    if (filter_club.length > 0 && !filter_club.includes(String(r.pl_club ?? ''))) return false
+    if (filter_player_nzb && !String(r.pl_player_nzb ?? '').includes(filter_player_nzb)) return false
+    if (filter_club_nzb.length > 0 && !filter_club_nzb.includes(String(r.pl_club_nzb ?? ''))) return false
     if (filter_rank && !String(r.pl_rank ?? '').toLowerCase().includes(filter_rank.toLowerCase())) return false
     if (filter_grade.length > 0 && !filter_grade.includes(String(r.pl_grade ?? ''))) return false
     if (filter_all_results !== 'all') {
@@ -151,8 +151,8 @@ function PlayersTab({ sharedFilters, onKeyClick }: TabProps) {
   const playerFilters: Record<string, React.ReactNode> = {
     pl_plid:             <FText placeholder='id…'    value={filter_plid} onChange={setFilter_plid} />,
     pl_name:             <FText placeholder='name…'  value={filter_name} onChange={setFilter_name} />,
-    pl_nzb: <FText placeholder='nzb#…'  value={filter_nzb} onChange={setFilter_nzb} />,
-    pl_club:             <FMultiSelect options={clubOptions} value={filter_club} onChange={setFilter_club} />,
+    pl_player_nzb: <FText placeholder='nzb#…'  value={filter_player_nzb} onChange={setFilter_player_nzb} />,
+    pl_club_nzb:         <FMultiSelect options={club_nzbOptions} value={filter_club_nzb} onChange={setFilter_club_nzb} />,
     pl_rank:             <FText placeholder='rank…'  value={filter_rank} onChange={setFilter_rank} />,
     pl_grade:            <FMultiSelect options={gradeOptions} value={filter_grade} onChange={setFilter_grade} />,
     pl_tracked:      <FSelect value={filter_all_results} onChange={setFilter_all_results}>
@@ -193,8 +193,8 @@ function SessionsTab({ sharedFilters, onKeyClick }: TabProps) {
   const [filter_seid,        setFilter_seid]        = useState(() => sharedFilters.seid?.value ?? '')
   const [filter_run_id,      setFilter_run_id]      = useState(() => sharedFilters.run_id?.value ?? '')
   const [filter_date,        setFilter_date]        = useState('')
-  const [filter_scoring,     setFilter_scoring]     = useState<string[]>([])
-  const [filter_club,        setFilter_club]        = useState<string[]>([])
+  const [filter_score_type,     setFilter_score_type]     = useState<string[]>([])
+  const [filter_club_nzb,        setFilter_club_nzb]        = useState<string[]>([])
   const [filter_name,        setFilter_name]        = useState('')
   const [filter_tournament,  setFilter_tournament]  = useState<string[]>([])
   const [filter_event_type,  setFilter_event_type]  = useState<Set<string>>(new Set())
@@ -222,22 +222,22 @@ function SessionsTab({ sharedFilters, onKeyClick }: TabProps) {
     if (selectedSess && rowKey(selectedSess) === rowKey(row)) { setSelectedSess(null); setSessResults([]); return }
     setSelectedSess(row); setSessResults([])
     onKeyClick({
-      seid:   { value: String(row.se_seid), label: String(row.se_name ?? '') },
+      seid:   { value: String(row.se_seid), label: String(row.se_event_name ?? '') },
       run_id: { value: String(row.se_run_id) },
     })
     try { setSessResults((await getResultsBySeid(row.se_seid as number)) as Row[]) }
     catch (err) { setError(String(err)) }
   }
 
-  const clubOptions = Array.from(new Set(sessions.map(r => String(r.se_club ?? '')))).filter(Boolean).sort()
+  const club_nzbOptions = Array.from(new Set(sessions.map(r => String(r.se_club_nzb ?? '')))).filter(Boolean).sort()
 
   const filteredSessions = sessions.filter(r => {
-    if (filter_name      && !String(r.se_name       ?? '').toLowerCase().includes(filter_name.toLowerCase()))  return false
+    if (filter_name      && !String(r.se_event_name       ?? '').toLowerCase().includes(filter_name.toLowerCase()))  return false
     if (filter_date      && dateKey(r.se_date) !== filter_date) return false
-    if (filter_club.length > 0 && !filter_club.includes(String(r.se_club ?? ''))) return false
+    if (filter_club_nzb.length > 0 && !filter_club_nzb.includes(String(r.se_club_nzb ?? ''))) return false
     if (filter_seid      && !String(r.se_seid    ?? '').includes(filter_seid))                              return false
     if (filter_run_id    && !String(r.se_run_id  ?? '').includes(filter_run_id))                            return false
-    if (filter_scoring.length > 0 && !filter_scoring.includes(String(r.se_scoring ?? '')))   return false
+    if (filter_score_type.length > 0 && !filter_score_type.includes(String(r.se_score_type ?? '')))   return false
     if (isSelectionFiltering([...filter_event_type], eventTypeOptions.length) && !filter_event_type.has(String(r.se_event_type ?? ''))) return false
     if (filter_day_of_week.length > 0 && !filter_day_of_week.includes(String(r.se_day_of_week ?? '')))       return false
     if (filter_is_summary !== 'all') {
@@ -253,9 +253,9 @@ function SessionsTab({ sharedFilters, onKeyClick }: TabProps) {
     se_run_id:    <FText placeholder='id…'   value={filter_run_id}   onChange={setFilter_run_id} />,
     se_date:      <FDate value={filter_date} onChange={setFilter_date} />,
     se_day_of_week:  <FMultiSelect options={dayNames} value={filter_day_of_week} onChange={setFilter_day_of_week} />,
-    se_scoring:      <FMultiSelect options={[...SCORING_TYPES]} value={filter_scoring} onChange={setFilter_scoring} />,
-    se_name:         <FText placeholder='name…' value={filter_name} onChange={setFilter_name} />,
-    se_club:         <FMultiSelect options={clubOptions} value={filter_club} onChange={setFilter_club} />,
+    se_score_type:      <FMultiSelect options={[...SCORING_TYPES]} value={filter_score_type} onChange={setFilter_score_type} />,
+    se_event_name:         <FText placeholder='name…' value={filter_name} onChange={setFilter_name} />,
+    se_club_nzb:     <FMultiSelect options={club_nzbOptions} value={filter_club_nzb} onChange={setFilter_club_nzb} />,
     se_tournament:   <FMultiSelect options={tournamentTypes} value={filter_tournament} onChange={setFilter_tournament} />,
     se_event_type:   <EventTypeSelect selected={filter_event_type} onChange={setFilter_event_type}
                         onOptionsLoaded={opts => { setEventTypeOptions(opts); setFilter_event_type(new Set(opts)) }} />,
@@ -295,7 +295,7 @@ function SessionsTab({ sharedFilters, onKeyClick }: TabProps) {
         {selectedSess && (
           <div className='mt-3 pt-3 border-t border-gray-100'>
             <p className='text-xs font-semibold text-gray-400 mb-1'>
-              tre_results — {String(selectedSess.se_name)} {dateKey(selectedSess.se_date) ?? ''} ({sessResults.length} pairs)
+              tre_results — {String(selectedSess.se_event_name)} {dateKey(selectedSess.se_date) ?? ''} ({sessResults.length} pairs)
             </p>
             <DataTable rows={sessResults} />
           </div>
@@ -350,7 +350,7 @@ function ResultsTab({ sharedFilters, onKeyClick }: TabProps) {
     if (filter_pl_name1   && !String(r.pl_name1 ?? '').toLowerCase().includes(filter_pl_name1.toLowerCase())) return false
     if (filter_pl_name2   && !String(r.pl_name2 ?? '').toLowerCase().includes(filter_pl_name2.toLowerCase())) return false
     if (filter_paid       && !String(r.re_paid ?? '').includes(filter_paid)) return false
-    if (filter_score      && !String(r.re_score ?? '').includes(filter_score)) return false
+    if (filter_score      && !String(r.re_score_value ?? '').includes(filter_score)) return false
     return true
   })
 
@@ -360,7 +360,7 @@ function ResultsTab({ sharedFilters, onKeyClick }: TabProps) {
     pl_name1:      <FText placeholder='name…'  value={filter_pl_name1}   onChange={setFilter_pl_name1} />,
     pl_name2:      <FText placeholder='name…'  value={filter_pl_name2}   onChange={setFilter_pl_name2} />,
     re_paid:       <FText placeholder='paid…'  value={filter_paid}       onChange={setFilter_paid} />,
-    re_score:      <FText placeholder='score…' value={filter_score}      onChange={setFilter_score} />,
+    re_score_value:      <FText placeholder='score…' value={filter_score}      onChange={setFilter_score} />,
   }
 
   return (
@@ -473,7 +473,7 @@ function PlayerStatsTab({ sharedFilters, onKeyClick }: TabProps) {
   const [filter_pl_name,     setFilter_pl_name]     = useState('')
   const [filter_plid,        setFilter_plid]        = useState(() => sharedFilters.plid?.value ?? '')
   const [filter_group,       setFilter_group]       = useState<string[]>([])
-  const [filter_scoring,     setFilter_scoring]     = useState<string[]>([])
+  const [filter_score_type,     setFilter_score_type]     = useState<string[]>([])
   const [filter_sessions,    setFilter_sessions]    = useState('')
   const [filter_avg,         setFilter_avg]         = useState('')
   const [filter_stddev,      setFilter_stddev]      = useState('')
@@ -498,16 +498,16 @@ function PlayerStatsTab({ sharedFilters, onKeyClick }: TabProps) {
   }
 
   const groupOptions = Array.from(new Set(stats.map(r => String(r.a1_group ?? '')))).filter(Boolean).sort()
-  const scoringOptions = Array.from(new Set(stats.map(r => String(r.a1_scoring ?? '')))).filter(Boolean).sort()
+  const score_typeOptions = Array.from(new Set(stats.map(r => String(r.a1_score_type ?? '')))).filter(Boolean).sort()
 
   const filteredStats = stats.filter(r => {
     if (filter_pl_name     && !String(r.pl_name ?? '').toLowerCase().includes(filter_pl_name.toLowerCase())) return false
     if (filter_plid        && !String(r.a1_plid ?? '').includes(filter_plid)) return false
     if (filter_group.length > 0 && !filter_group.includes(String(r.a1_group ?? ''))) return false
-    if (filter_scoring.length > 0 && !filter_scoring.includes(String(r.a1_scoring ?? ''))) return false
+    if (filter_score_type.length > 0 && !filter_score_type.includes(String(r.a1_score_type ?? ''))) return false
     if (!numMatch(filter_sessions, r.a1_sessions)) return false
-    if (!numMatch(filter_avg,      r.a1_avg))      return false
-    if (!numMatch(filter_stddev,   r.a1_stddev))   return false
+    if (!numMatch(filter_avg,      r.a1_score_avg))      return false
+    if (!numMatch(filter_stddev,   r.a1_score_stddev))   return false
     return true
   })
 
@@ -515,10 +515,10 @@ function PlayerStatsTab({ sharedFilters, onKeyClick }: TabProps) {
     pl_name:     <FText placeholder='name…'     value={filter_pl_name}  onChange={setFilter_pl_name} />,
     a1_plid:     <FText placeholder='id…'       value={filter_plid}     onChange={setFilter_plid} />,
     a1_group:    <FMultiSelect options={groupOptions}   value={filter_group}   onChange={setFilter_group} />,
-    a1_scoring:  <FMultiSelect options={scoringOptions} value={filter_scoring} onChange={setFilter_scoring} />,
+    a1_score_type:  <FMultiSelect options={score_typeOptions} value={filter_score_type} onChange={setFilter_score_type} />,
     a1_sessions: <FText placeholder='sessions…' value={filter_sessions} onChange={setFilter_sessions} />,
-    a1_avg:      <FText placeholder='avg…'      value={filter_avg}      onChange={setFilter_avg} />,
-    a1_stddev:   <FText placeholder='stddev…'   value={filter_stddev}   onChange={setFilter_stddev} />,
+    a1_score_avg:      <FText placeholder='avg…'      value={filter_avg}      onChange={setFilter_avg} />,
+    a1_score_stddev:   <FText placeholder='stddev…'   value={filter_stddev}   onChange={setFilter_stddev} />,
   }
 
   return (
@@ -552,7 +552,7 @@ function PartnerStatsTab({ sharedFilters, onKeyClick }: TabProps) {
 
   const [filter_paid,        setFilter_paid]        = useState(() => sharedFilters.paid?.value ?? '')
   const [filter_group,       setFilter_group]       = useState<string[]>([])
-  const [filter_scoring,     setFilter_scoring]     = useState<string[]>([])
+  const [filter_score_type,     setFilter_score_type]     = useState<string[]>([])
   const [filter_sessions,    setFilter_sessions]    = useState('')
   const [filter_avg,         setFilter_avg]         = useState('')
   const [filter_stddev,      setFilter_stddev]      = useState('')
@@ -577,25 +577,25 @@ function PartnerStatsTab({ sharedFilters, onKeyClick }: TabProps) {
   }
 
   const groupOptions = Array.from(new Set(stats.map(r => String(r.a2_group ?? '')))).filter(Boolean).sort()
-  const scoringOptions = Array.from(new Set(stats.map(r => String(r.a2_scoring ?? '')))).filter(Boolean).sort()
+  const score_typeOptions = Array.from(new Set(stats.map(r => String(r.a2_score_type ?? '')))).filter(Boolean).sort()
 
   const filteredStats = stats.filter(r => {
     if (filter_paid        && !String(r.a2_paid ?? '').includes(filter_paid)) return false
     if (filter_group.length > 0 && !filter_group.includes(String(r.a2_group ?? ''))) return false
-    if (filter_scoring.length > 0 && !filter_scoring.includes(String(r.a2_scoring ?? ''))) return false
+    if (filter_score_type.length > 0 && !filter_score_type.includes(String(r.a2_score_type ?? ''))) return false
     if (!numMatch(filter_sessions, r.a2_sessions)) return false
-    if (!numMatch(filter_avg,      r.a2_avg))      return false
-    if (!numMatch(filter_stddev,   r.a2_stddev))   return false
+    if (!numMatch(filter_avg,      r.a2_score_avg))      return false
+    if (!numMatch(filter_stddev,   r.a2_score_stddev))   return false
     return true
   })
 
   const filters: Record<string, React.ReactNode> = {
     a2_paid:     <FText placeholder='id…'       value={filter_paid}     onChange={setFilter_paid} />,
     a2_group:    <FMultiSelect options={groupOptions}   value={filter_group}   onChange={setFilter_group} />,
-    a2_scoring:  <FMultiSelect options={scoringOptions} value={filter_scoring} onChange={setFilter_scoring} />,
+    a2_score_type:  <FMultiSelect options={score_typeOptions} value={filter_score_type} onChange={setFilter_score_type} />,
     a2_sessions: <FText placeholder='sessions…' value={filter_sessions} onChange={setFilter_sessions} />,
-    a2_avg:      <FText placeholder='avg…'      value={filter_avg}      onChange={setFilter_avg} />,
-    a2_stddev:   <FText placeholder='stddev…'   value={filter_stddev}   onChange={setFilter_stddev} />,
+    a2_score_avg:      <FText placeholder='avg…'      value={filter_avg}      onChange={setFilter_avg} />,
+    a2_score_stddev:   <FText placeholder='stddev…'   value={filter_stddev}   onChange={setFilter_stddev} />,
   }
 
   return (

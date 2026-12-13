@@ -1,21 +1,28 @@
 //==============================================================================================
 //  1) DESCRIPTION
-//    buildAkbcBookmarklet / buildTrackedBookmarklet — build the `javascript:` bookmarks (rows
-//    1e and 2e) that load nzbridge.co.nz data from the user's own browser tab, where
-//    Cloudflare lets the requests through, into the app the bookmark was copied from.
+//    buildAkbcScript / buildTrackedScript — the code the nzbridge bookmarks (rows 1e and 2e)
+//    run: they load nzbridge.co.nz data from the user's own browser tab, where Cloudflare lets
+//    the requests through, into the app the bookmark was copied from.
+//    buildBookmarkLoader — the installed bookmark itself: fetches the script and runs it.
 //
-//    Parameters (both):
-//      base — this app's origin, e.g. http://localhost:4040; the bookmark always posts to the
-//             app (and so the database) it was copied from
-//      from — AKBC only, optional YYYY-MM-DD: builds a gap-fill bookmark that starts at this
-//             day instead of the last stored AKBC day + 1 (see NOTES)
+//    Parameters:
+//      base     — this app's origin, e.g. http://localhost:4040; the bookmark always posts to
+//                 the app (and so the database) it was copied from
+//      delayMs  — pause before every nzbridge fetch after the first
+//      from     — AKBC only: YYYY-MM-DD = gap fill from this day; null = the normal catch-up
+//                 from the last stored AKBC day + 1 (see NOTES)
+//      recheck  — AKBC only: a gap fill also searches days 1e has already searched
+//      bookmark — loader only: 'akbc' or 'tracked'
 //
-//    Returns (both):
-//      the bookmark URL string
+//    Returns:
+//      the script text; buildBookmarkLoader the `javascript:` bookmark URL
 //
 //  2) NOTES
+//    The bookmark is only a loader, installed once: each click fetches the script from
+//    /api/build/bookmark-script, built with the settings the row's Run saved (tbm_bookmarks).
+//
 //    Both share bookmarkletPrelude(): the progress box (fixed, top right, × to close), line
-//    helpers, the NZB_BOOKMARKLET_DELAY_MS pause before every nzbridge fetch after the first,
+//    helpers, the delayMs pause before every nzbridge fetch after the first,
 //    and the "must be on nzbridge" check.
 //
 //    AKBC (1e) per click:
@@ -24,17 +31,21 @@
 //      2. Per day: fetch the day's AKBC search → POST it to /api/build/import-akbc-page. A day
 //         with no sessions (400 + empty) is skipped.
 //      3. Busy day (400 + capped — the search hit nzbridge's 100-row limit): search again
-//         with mp_exclude_zero=y (only prize-winning rows, but every session appears),
-//         collect every run_id link, then fetch each session's own page and POST it with
-//         ?run_id=N. One sub-line per session.
+//         with mp_exclude_zero=y (only rows that earned master points), collect every run_id
+//         link, then fetch each session's own page and POST it with ?run_id=N, so each
+//         session loads with all its pairs. /api/build/akbc-missing says which are already
+//         stored; those are not fetched. One sub-line per session. If this search also
+//         reaches 100 rows, the sessions it lists are loaded and the click carries on; a
+//         session outside those rows is missed (accepted by the user, 2026-12-13).
 //
-//    AKBC gap-fill (1e with a From date): days run from `from` (or, on later clicks, from
-//      where the last click got to — kept in the nzbridge tab's localStorage under
-//      'rs7-akbc-gap <base> <from>', advanced after each completed day) up to the day before
-//      the normal bookmark's start (next-day's next_date, or past cap when up to date). Days
-//      that already have some sessions are fetched again; stored sessions are skipped by the
-//      build. When it reaches the end the key is removed and the box says to go back to the
-//      normal bookmark. A failed day is not advanced past, so the next click retries it.
+//    AKBC gap fill (from set): days run from `from` up to the day before the normal catch-up's
+//      start (next-day's next_date, or past cap when up to date). After each completed day the
+//      script moves tbm_bookmarks.bm_from on (/api/build/bookmark-gap), so the next click
+//      carries on; at the end it clears it and the next click is the normal catch-up. A
+//      from that is already past the end is cleared and the normal catch-up runs at once. Days
+//      already searched (next-day's done_days) are skipped unless `recheck`; the first day of
+//      a click is always searched, so a busy day that stopped part-way is completed. A failed
+//      day is not advanced past, so the next click retries it.
 //
 //    Tracked (2e) per click — mirrors scrapeTrackedPlayerSessions, no date filter:
 //      1. GET <base>/api/build/tracked-players → { batch, players }; one line per player
@@ -54,22 +65,31 @@
 //    2026-12-11 — buildTrackedBookmarklet added; shared prelude; busy-day session pages are
 //                 posted with ?run_id=N
 //    2026-12-12 — buildAkbcBookmarklet takes an optional `from` (gap-fill bookmark)
+//    2026-12-13 — a day whose master-points search also reaches 100 rows no longer stops the
+//                 click: the sessions it lists are loaded
+//    2026-12-13 — delayMs parameter (the page's "Delay (s)" box) + bookmarkletDelayMs; a busy
+//                 day's stored sessions are not fetched; day lines show "already stored"
+//    2026-12-13 — gap fill skips days already searched; `recheck` parameter searches them too
+//    2026-12-13 — the bookmark is now a loader (buildBookmarkLoader); the builders return the
+//                 script, renamed buildAkbcScript / buildTrackedScript; gap progress moved from
+//                 the browser's localStorage to tbm_bookmarks; bookmarkletDelayMs removed
 //==============================================================================================
 
 import {
-  BRIDGE_CLUB_ID, NZB_BOOKMARKLET_DELAY_MS, AKBC_BOOKMARKLET_MAX_DAYS, TRACKED_BOOKMARKLET_MAX_SESSIONS,
-  NZB_ORIGIN, NZB_SEARCH_ROW_CAP
+  AKBC_CLUB_NZB, AKBC_BOOKMARKLET_MAX_DAYS, TRACKED_BOOKMARKLET_MAX_SESSIONS, NZB_ORIGIN
 } from '@/src/lib/constants'
 
-export function buildAkbcBookmarklet(base: string, from?: string): string {
-  const heading = from ? `RS7 AKBC gap from ${from}` : 'RS7 AKBC'
+export function buildAkbcScript(base: string, delayMs: number, from: string | null, recheck: boolean): string {
   const script = `(async () => {
-${bookmarkletPrelude(base, heading)}
-  const CLUB = ${BRIDGE_CLUB_ID};
+${bookmarkletPrelude(base, 'RS7 AKBC', delayMs)}
+  const CLUB = ${AKBC_CLUB_NZB};
   const MAX = ${AKBC_BOOKMARKLET_MAX_DAYS};
-  const ROW_CAP = ${NZB_SEARCH_ROW_CAP};
-  const FROM = ${JSON.stringify(from ?? null)};
-  const GAPKEY = 'rs7-akbc-gap ' + BASE + ' ' + FROM;
+  const FROM = ${JSON.stringify(from)};
+  const RECHECK = ${recheck};
+  async function saveGap(day) {
+    const saved = await postPage('/api/build/bookmark-gap', JSON.stringify({ from: day }));
+    if (!saved.ok) throw new Error('could not save the gap position: ' + saved.j.error);
+  }
   function searchUrl(day, excludeZero) {
     const zero = excludeZero ? '&mp_exclude_zero=y' : '';
     const result = '/results.html?mp_filter_club=' + CLUB + '&date_start=' + day + '&date_end=' + day + zero + '&mp_results=Search';
@@ -83,30 +103,36 @@ ${bookmarkletPrelude(base, heading)}
     const nxRes = await fetch(BASE + '/api/build/akbc-next-day');
     const nx = await nxRes.json();
     if (!nxRes.ok) { setLine(footer, 'next-day failed: ' + nx.error, RED); return; }
+    let gap = FROM !== null;
+    let skipped = 0;
     let d, stop;
-    if (FROM) {
+    if (gap) {
+      d = FROM;
       stop = nx.next_date || nextDay(nx.cap);
-      d = localStorage.getItem(GAPKEY) || FROM;
-      if (d >= stop) { localStorage.removeItem(GAPKEY); setLine(footer, 'Gap filled (from ' + FROM + ') — re-copy 1e with an empty From and use the normal bookmark', GREEN); return; }
-    } else {
+      if (d >= stop) { await saveGap(null); gap = false; }
+    }
+    if (!gap) {
       if (!nx.next_date) { setLine(footer, 'Up to date (to ' + nx.cap + ')', GREEN); return; }
       d = nx.next_date;
       stop = nextDay(nx.cap);
     }
+    const doneDays = new Set(gap && !RECHECK ? nx.done_days : []);
     while (days.length < MAX && d < stop) {
+      if (days.length > 0 && doneDays.has(d)) { skipped++; d = nextDay(d); continue; }
       const wrap = document.createElement('div');
       list.appendChild(wrap);
       days.push({ label: d, day: d, wrap: wrap, line: addLine(wrap, d + '   waiting', GREY, false) });
       d = nextDay(d);
     }
-    title.textContent = HEADING + '   ' + days.length + ' days: ' + days[0].day + ' – ' + days[days.length - 1].day;
+    title.textContent = HEADING + (gap ? '   gap fill' : '') + '   ' + days.length + ' days: ' + days[0].day + ' – ' + days[days.length - 1].day;
+    if (skipped > 0) addLine(list, skipped + ' days already searched — skipped', GREY, false);
 
     for (i = 0; i < days.length; i++) {
       const it = days[i];
       setLine(it.line, it.day + '   fetching…', BLUE);
-      const first = await postPage('/api/build/import-akbc-page', await getNzb(searchUrl(it.day, false)));
+      const first = await postPage('/api/build/import-akbc-page?day=' + it.day, await getNzb(searchUrl(it.day, false)));
       if (first.ok) {
-        setLine(it.line, it.day + '   ' + first.j.run_ids + ' sessions, ' + first.j.pairs + ' pairs, built ' + first.j.sessions + ' sessions / ' + first.j.results + ' results', BLACK);
+        setLine(it.line, it.day + '   ' + first.j.run_ids + ' sessions' + (first.j.stored > 0 ? ' (' + first.j.stored + ' already stored)' : '') + ', ' + first.j.pairs + ' pairs, built ' + first.j.sessions + ' sessions / ' + first.j.results + ' results', BLACK);
         totals.sessions += first.j.run_ids;
         totals.pairs += first.j.pairs;
       } else if (first.j.empty) {
@@ -116,11 +142,15 @@ ${bookmarkletPrelude(base, heading)}
         const zeroHtml = await getNzb(searchUrl(it.day, true));
         const doc = new DOMParser().parseFromString(zeroHtml, 'text/html');
         const links = [...doc.querySelectorAll('a[href*="run_id="]')];
-        if (links.length >= ROW_CAP) throw new Error(it.day + ': even the prize-winners search hit ' + ROW_CAP + ' rows — load this day another way');
         const ids = [...new Set(links.map(a => (a.getAttribute('href').match(/run_id=(\\d+)/) || [])[1]).filter(Boolean))];
-        if (ids.length === 0) throw new Error(it.day + ': busy day, but no sessions found in the prize-winners search');
-        setLine(it.line, it.day + '   busy day — ' + ids.length + ' sessions', BLACK);
-        const subs = ids.map(id => ({ id: id, line: addLine(it.wrap, 'run_id ' + id + '   waiting', GREY, true) }));
+        if (ids.length === 0) throw new Error(it.day + ': busy day, but no sessions found in the master-points search');
+        const chk = await postPage('/api/build/akbc-missing', JSON.stringify({ day: it.day, run_ids: ids.map(Number) }));
+        if (!chk.ok) throw new Error(it.day + ': ' + chk.j.error);
+        const storedNote = chk.j.stored.length > 0 ? ' (' + chk.j.stored.length + ' already stored)' : '';
+        setLine(it.line, it.day + '   busy day — ' + ids.length + ' sessions' + storedNote, BLACK);
+        chk.j.stored.forEach(id => addLine(it.wrap, 'run_id ' + id + '   already stored', GREY, true));
+        totals.sessions += chk.j.stored.length;
+        const subs = chk.j.missing.map(id => ({ id: id, line: addLine(it.wrap, 'run_id ' + id + '   waiting', GREY, true) }));
         for (let s = 0; s < subs.length; s++) {
           const sub = subs[s];
           setLine(sub.line, 'run_id ' + sub.id + '   fetching…', BLUE);
@@ -137,24 +167,22 @@ ${bookmarkletPrelude(base, heading)}
         throw new Error(it.day + ': ' + first.j.error);
       }
       totals.days++;
-      if (FROM) localStorage.setItem(GAPKEY, nextDay(it.day));
+      if (gap) await saveGap(i + 1 < days.length ? days[i + 1].day : d < stop ? d : null);
     }
-    const more = nextDay(days[days.length - 1].day) < stop;
-    if (FROM && !more) localStorage.removeItem(GAPKEY);
-    const doneTail = FROM ? ' — gap filled: re-copy 1e with an empty From and use the normal bookmark' : ' — up to date (to ' + nx.cap + ')';
+    const more = d < stop;
+    const doneTail = gap ? ' — gap filled: click the bookmark again for the normal catch-up' : ' — up to date (to ' + nx.cap + ')';
     const tail = more ? ' — click the bookmark again to continue' : doneTail;
     setLine(footer, 'Done: ' + totals.days + ' days, ' + totals.sessions + ' sessions, ' + totals.pairs + ' pairs' + tail, GREEN);
   } catch (e) {
     failAt(days, i, e);
   }
 })();`
-  const bookmarklet = `javascript:${encodeURIComponent(script)}`
-  return bookmarklet
+  return script
 }
 
-export function buildTrackedBookmarklet(base: string): string {
+export function buildTrackedScript(base: string, delayMs: number): string {
   const script = `(async () => {
-${bookmarkletPrelude(base, 'RS7 Tracked')}
+${bookmarkletPrelude(base, 'RS7 Tracked', delayMs)}
   const MAXS = ${TRACKED_BOOKMARKLET_MAX_SESSIONS};
 
   const started = Date.now();
@@ -181,7 +209,7 @@ ${bookmarkletPrelude(base, 'RS7 Tracked')}
       const r = rows[i];
       if (totals.fetched >= MAXS) { full = true; break; }
       setLine(r.line, r.p.name + '   checking…', BLUE);
-      const page = await getNzb('/online-points.html?mpsr=1&mp_user=' + r.p.nzb);
+      const page = await getNzb('/online-points.html?mpsr=1&mp_user=' + r.p.player_nzb);
       const chk = await postPage('/api/build/tracked-missing?plid=' + r.p.plid + '&batch=' + batch + '&sub_sub=' + r.p.sub_sub, page);
       if (!chk.ok) throw new Error(r.p.name + ': ' + chk.j.error);
       totals.players++;
@@ -227,7 +255,22 @@ ${bookmarkletPrelude(base, 'RS7 Tracked')}
     }
   }
 })();`
-  const bookmarklet = `javascript:${encodeURIComponent(script)}`
+  return script
+}
+
+export function buildBookmarkLoader(base: string, bookmark: 'akbc' | 'tracked'): string {
+  const url = `${base}/api/build/bookmark-script?bookmark=${bookmark}`
+  const loader = `void (async () => {
+  try {
+    const res = await fetch(${JSON.stringify(url)});
+    const text = await res.text();
+    if (!res.ok) throw new Error(text);
+    (0, eval)(text);
+  } catch (e) {
+    alert('RS7: ' + e.message + (e.message === 'Failed to fetch' ? ' — is the app running at ' + ${JSON.stringify(base)} + '?' : ''));
+  }
+})();`
+  const bookmarklet = `javascript:${encodeURIComponent(loader)}`
   return bookmarklet
 }
 
@@ -239,12 +282,13 @@ ${bookmarkletPrelude(base, 'RS7 Tracked')}
 //  Params:
 //    base    — this app's origin
 //    heading — the box title prefix, e.g. 'RS7 AKBC'
+//    delayMs — the pause getNzb makes before every fetch after the first
 //  Returns: the JavaScript text, placed inside the bookmark's async IIFE
 //----------------------------------------------------------------------------------
-function bookmarkletPrelude(base: string, heading: string): string {
+function bookmarkletPrelude(base: string, heading: string, delayMs: number): string {
   const prelude = `  const BASE = ${JSON.stringify(base)};
   const NZB = ${JSON.stringify(NZB_ORIGIN)};
-  const DELAY = ${NZB_BOOKMARKLET_DELAY_MS};
+  const DELAY = ${delayMs};
   const HEADING = ${JSON.stringify(heading)} + ' → ' + BASE;
   const GREY = '#6b7280', BLUE = '#2563eb', RED = '#dc2626', GREEN = '#15803d', BLACK = '#111';
 

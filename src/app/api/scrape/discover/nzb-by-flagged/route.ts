@@ -69,14 +69,14 @@ export async function POST(request: NextRequest) {
         const flaggedResult = await table_query({
           caller: 'scrape/discover/nzb-by-flagged/flagged',
           table: 'tpl_players',
-          query: `SELECT pl_plid, pl_name, pl_nzb
+          query: `SELECT pl_plid, pl_name, pl_player_nzb
                   FROM tpl_players
-                  WHERE pl_tracked = TRUE AND pl_nzb > 0
+                  WHERE pl_tracked = TRUE AND pl_player_nzb > 0
                   ORDER BY pl_name ASC`,
           params: []
         })
         if (!flaggedResult.ok) throw new Error('scrape/discover/nzb-by-flagged/flagged: ' + flaggedResult.error)
-        const flagged = flaggedResult.data as { pl_plid: number; pl_name: string; pl_nzb: number }[]
+        const flagged = flaggedResult.data as { pl_plid: number; pl_name: string; pl_player_nzb: number }[]
 
         if (flagged.length === 0) {
           send({ done: true, total_sessions: 0 })
@@ -88,7 +88,7 @@ export async function POST(request: NextRequest) {
         for (const player of flagged) {
           send({ player: player.pl_name })
 
-          const url = `${NZB_BASE}/online-points.html?mpsr=1&mp_user=${player.pl_nzb}`
+          const url = `${NZB_BASE}/online-points.html?mpsr=1&mp_user=${player.pl_player_nzb}`
 
           const response = await fetch(url, {
             headers: { 'User-Agent': 'Mozilla/5.0 (compatible; rs7-bridge-tracker-bot/1.0)' }

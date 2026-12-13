@@ -28,6 +28,7 @@ export default function Ts1Table({ sharedFilters, onKeyClick }: {
   const [filter_run_id,     setFilter_run_id]     = useState(() => sharedFilters.run_id?.value ?? '')
   const [filter_date,       setFilter_date]       = useState('')
   const [filter_club,       setFilter_club]       = useState<string[]>([])
+  const [filter_club_nzb,   setFilter_club_nzb]   = useState<string[]>([])
   const [filter_event_name, setFilter_event_name] = useState('')
   const [filter_score_type, setFilter_score_type] = useState<string[]>([])
   const [filter_event_type, setFilter_event_type] = useState<string[]>([])
@@ -60,6 +61,7 @@ export default function Ts1Table({ sharedFilters, onKeyClick }: {
   }
 
   const clubOptions      = Array.from(new Set(sessions.map(r => String(r.s1_club ?? '')))).filter(Boolean).sort()
+  const club_nzbOptions  = Array.from(new Set(sessions.map(r => String(r.s1_club_nzb ?? '')))).filter(Boolean).sort((a, b) => Number(a) - Number(b))
   const scoreTypeOptions = Array.from(new Set(sessions.map(r => String(r.s1_score_type ?? '')))).filter(Boolean).sort()
   const eventTypeOptions = Array.from(new Set(sessions.map(r => String(r.s1_event_type ?? '')))).filter(Boolean).sort()
 
@@ -67,6 +69,7 @@ export default function Ts1Table({ sharedFilters, onKeyClick }: {
     if (filter_run_id && !String(r.s1_run_id ?? '').includes(filter_run_id)) return false
     if (filter_date && dateKey(r.s1_date) !== filter_date) return false
     if (filter_club.length > 0 && !filter_club.includes(String(r.s1_club ?? ''))) return false
+    if (filter_club_nzb.length > 0 && !filter_club_nzb.includes(String(r.s1_club_nzb ?? ''))) return false
     if (filter_event_name && !String(r.s1_event_name ?? '').toLowerCase().includes(filter_event_name.toLowerCase())) return false
     if (filter_score_type.length > 0 && !filter_score_type.includes(String(r.s1_score_type ?? ''))) return false
     if (filter_event_type.length > 0 && !filter_event_type.includes(String(r.s1_event_type ?? ''))) return false
@@ -77,6 +80,7 @@ export default function Ts1Table({ sharedFilters, onKeyClick }: {
     s1_run_id:     <FText placeholder='id…'    value={filter_run_id}     onChange={setFilter_run_id} />,
     s1_date:       <FDate value={filter_date} onChange={setFilter_date} />,
     s1_club:       <FMultiSelect options={clubOptions} value={filter_club} onChange={setFilter_club} />,
+    s1_club_nzb:   <FMultiSelect options={club_nzbOptions} value={filter_club_nzb} onChange={setFilter_club_nzb} />,
     s1_event_name: <FText placeholder='event…' value={filter_event_name} onChange={setFilter_event_name} />,
     s1_score_type: <FMultiSelect options={scoreTypeOptions} value={filter_score_type} onChange={setFilter_score_type} />,
     s1_event_type: <FMultiSelect options={eventTypeOptions} value={filter_event_type} onChange={setFilter_event_type} />,

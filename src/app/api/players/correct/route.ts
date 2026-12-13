@@ -5,7 +5,7 @@ import { write_logging } from 'rs7-shared/write_logging'
 
 //----------------------------------------------------------------------------------
 //  GET — /api/players/correct?q=name : searches all local players by name fragment
-//  (includes pl_nzb = 0); returns [] for a query under 2 chars
+//  (includes pl_player_nzb = 0); returns [] for a query under 2 chars
 //----------------------------------------------------------------------------------
 export async function GET(request: NextRequest) {
   const q = request.nextUrl.searchParams.get('q') ?? ''
@@ -20,22 +20,22 @@ export async function GET(request: NextRequest) {
 }
 
 //----------------------------------------------------------------------------------
-//  POST — /api/players/correct : body { pl_name, nzb } — fetches full stats from
-//  nzbridge.co.nz by nzb and upserts the local player under pl_name (404 if the
-//  nzb isn't found on NZB)
+//  POST — /api/players/correct : body { pl_name, player_nzb } — fetches full stats from
+//  nzbridge.co.nz by player_nzb and upserts the local player under pl_name (404 if the
+//  player_nzb isn't found on NZB)
 //----------------------------------------------------------------------------------
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json()
-    const { pl_name, nzb } = body as { pl_name: string; nzb: number }
+    const { pl_name, player_nzb } = body as { pl_name: string; player_nzb: number }
 
-    if (!pl_name || !nzb) {
-      return NextResponse.json({ error: 'Missing required fields: pl_name, nzb' }, { status: 400 })
+    if (!pl_name || !player_nzb) {
+      return NextResponse.json({ error: 'Missing required fields: pl_name, player_nzb' }, { status: 400 })
     }
 
-    const player = await lookupPlayerByNumber(nzb)
+    const player = await lookupPlayerByNumber(player_nzb)
     if (!player) {
-      return NextResponse.json({ error: `No player found on nzbridge.co.nz for NZ# ${nzb}` }, { status: 404 })
+      return NextResponse.json({ error: `No player found on nzbridge.co.nz for NZ# ${player_nzb}` }, { status: 404 })
     }
 
     // Override the name with the local DB name so the upsert matches by name
@@ -44,11 +44,11 @@ export async function POST(request: NextRequest) {
     await write_logging({
       lg_functionname: 'POST',
       lg_caller: 'players/correct',
-      lg_msg: `Corrected "${pl_name}" â†’ NZ# ${nzb} (${player.name})`,
+      lg_msg: `Corrected "${pl_name}" â†’ NZ# ${player_nzb} (${player.name})`,
       lg_severity: 'I'
     })
 
-    return NextResponse.json({ corrected: pl_name, nzb, nz_name: player.name })
+    return NextResponse.json({ corrected: pl_name, player_nzb, nz_name: player.name })
   } catch (err) {
     await write_logging({ lg_functionname: 'POST', lg_caller: 'players/correct', lg_msg: String(err), lg_severity: 'E' })
     return NextResponse.json({ error: String(err) }, { status: 500 })

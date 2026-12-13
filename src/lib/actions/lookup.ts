@@ -79,67 +79,6 @@ export async function populateRanks(): Promise<{ inserted: number }> {
 }
 
 //----------------------------------------------------------------------------------
-//  populateClubs — inserts any distinct non-blank pl_club from tpl_players missing
-//  from tcl_clubs; clears the tcl_clubs cache and returns the resulting row count
-//----------------------------------------------------------------------------------
-export async function populateClubs(): Promise<{ inserted: number }> {
-  const insertResult = await table_query({
-    caller: 'populateClubs',
-    table: 'tcl_clubs',
-    query: `INSERT INTO tcl_clubs (cl_club)
-            SELECT DISTINCT pl_club FROM tpl_players WHERE pl_club <> ''
-            ON CONFLICT (cl_club) DO NOTHING`,
-    params: []
-  })
-  if (!insertResult.ok) {
-    write_logging({ lg_functionname: 'populateClubs', lg_caller: 'populateClubs', lg_msg: 'Failed to insert missing tcl_clubs: ' + insertResult.error, lg_severity: 'E' })
-    return { inserted: 0 }
-  }
-  cache_clearTable('tcl_clubs', 'populateClubs')
-  const countResult = await table_query({
-    caller: 'populateClubs/count',
-    table: 'tcl_clubs',
-    query: `SELECT COUNT(*)::int AS n FROM tcl_clubs`,
-    params: []
-  })
-  if (!countResult.ok) {
-    write_logging({ lg_functionname: 'populateClubs', lg_caller: 'populateClubs/count', lg_msg: 'Failed to count tcl_clubs: ' + countResult.error, lg_severity: 'E' })
-    return { inserted: 0 }
-  }
-  return { inserted: countResult.data[0]?.n ?? 0 }
-}
-
-//----------------------------------------------------------------------------------
-//  mergeClubs — repoints every tpl_players.pl_club from fromClub to toClub, deletes
-//  the now-unused fromClub row from tcl_clubs, clears both caches, and returns the
-//  number of player rows updated
-//----------------------------------------------------------------------------------
-export async function mergeClubs(fromClub: string, toClub: string): Promise<{ updated: number }> {
-  const updateResult = await table_query({
-    caller: 'mergeClubs',
-    table: 'tpl_players',
-    query: `UPDATE tpl_players SET pl_club = $2 WHERE pl_club = $1 RETURNING pl_plid`,
-    params: [fromClub, toClub]
-  })
-  if (!updateResult.ok) {
-    write_logging({ lg_functionname: 'mergeClubs', lg_caller: 'mergeClubs', lg_msg: 'Failed to repoint pl_club: ' + updateResult.error, lg_severity: 'E' })
-    return { updated: 0 }
-  }
-  const deleteResult = await table_query({
-    caller: 'mergeClubs/delete',
-    table: 'tcl_clubs',
-    query: `DELETE FROM tcl_clubs WHERE cl_club = $1`,
-    params: [fromClub]
-  })
-  if (!deleteResult.ok) {
-    write_logging({ lg_functionname: 'mergeClubs', lg_caller: 'mergeClubs/delete', lg_msg: 'Failed to delete merged tcl_clubs row: ' + deleteResult.error, lg_severity: 'E' })
-  }
-  cache_clearTable('tcl_clubs',   'mergeClubs')
-  cache_clearTable('tpl_players', 'mergeClubs')
-  return { updated: updateResult.data.length }
-}
-
-//----------------------------------------------------------------------------------
 //  populateGrades — inserts any distinct non-blank pl_grade from tpl_players
 //  missing from tgr_grades; clears the tgr_grades cache and returns the row count
 //----------------------------------------------------------------------------------

@@ -119,21 +119,19 @@ must be set to the primary `FROM` table (for a multi-table JOIN, pick the main o
 `xlg_logging` "Table" column shows which table the raw query hit, the same as every other
 `table_*` function. Every `table_query` call in this project carries it.
 
-## rs7-shared route exports
+## Copying locallocal → prod
 
-The db-tools route handlers live in rs7-shared and are re-exported here as thin wrappers:
+There is **no copy route or button in this project** (checked 2026-12-12). The db-tools routes
+(`/api/admin/db-tools/copy`, `schema-compare`) that used to be re-exported from rs7-shared no
+longer exist here or in rs7-shared. Copying is done in **rs7-dbadmin**'s Copy Tables screen: you
+tick the tables; a target table that already has rows is skipped unless truncated first.
 
-```typescript
-// src/app/api/admin/db-tools/schema-compare/route.ts
-export { GET } from 'rs7-shared/routes/schema-compare'
+One scrape + Finish run writes to nearly every table (`tcl_clubs`, `tpl_players`, `ts1_sessions`,
+`ts2_results`, `tse_sessions`, `tre_results`, `tpa_partners`, `ta1_player_stats`,
+`ta2_partner_stats`, `tpip_pipelinelog`); only `tet_event_types`, `tgr_grades`, `trk_ranks` and
+`xlg_logging` stay the same.
 
-// src/app/api/admin/db-tools/copy/route.ts
-export { POST } from 'rs7-shared/routes/copy'
-```
-
-Other projects reuse them the same way. The route files in rs7-shared are at:
-- `src/backup/routes/schema-compare/route.ts`
-- `src/backup/routes/copy/route.ts`
+## rs7-shared edits
 
 **After editing rs7-shared source** (in node_modules for local testing): commit and push the rs7-shared GitHub repo, then run `npm install` in consuming projects to pick up the changes.
 
@@ -254,3 +252,7 @@ calls `startPipelineRun` itself), and the standalone `/api/build/scrape`, `sessi
 `results-nzb`, `scrape-tracked`, `start-run`, `stats` (combined `rebuildAllStats()`) routes.
 `scrapeClubSessions` / `scrapeTrackedPlayerSessions` (the multi-day / all-players functions) keep
 their own truncate + `pip_sub_step 'a'`/`'b'`/`'c'` summary rows for that path.
+
+## Outstanding items
+
+- **Copy the latest scrape to prod (one click)** — a button in this project that copies locallocal → prod after a scrape + Finish, instead of using rs7-dbadmin. Needs its own plan. First decision: replace whole tables, or add only the new rows (ta1/ta2 are rebuilt in full every run, so they would always be whole-table). Raised 2026-12-12.

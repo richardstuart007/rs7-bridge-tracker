@@ -3,11 +3,10 @@
 //==============================================================================================
 //  1) DESCRIPTION
 //    FilterPlid — a multi-select dropdown over a list of players (by pl_plid) with an optional
-//    "select tracked" shortcut. Consolidates two near-identical local components
-//    (PlayerPageClient's PartnerSelect, PartnersTable's PlayerSelect) into one.
+//    "select my players" shortcut, shown when any of the listed players is starred.
 //
 //    Parameters:
-//      players       — { plid, name, count, tracked } list to choose from
+//      players       — { plid, name, count } list to choose from
 //      selected      — Set of currently-selected plids (size === players.length means "All")
 //      onChange      — called with the new Set
 //      overrideClass — extra classes for the trigger button (default WIDTH_PLID)
@@ -19,23 +18,27 @@
 //  3) CHANGE HISTORY
 //    2026-12-11 — the "All" box and each player row use rs7-shared MyToggle instead of a raw
 //                 checkbox; same meaning (All = full Set; clicking a row from All narrows to it)
+//    2026-12-13 — "Select tracked" became "Select my players" (useMyPlayers); `tracked` removed
+//                 from the players rows
 //==============================================================================================
 
 import { useState, useEffect, useRef, useId } from 'react'
 import { MyButton } from 'rs7-shared/MyButton'
 import { MyToggle } from 'rs7-shared/MyToggle'
+import { useMyPlayers } from '@/src/ui/shared/useMyPlayers'
 import { WIDTH_PLID } from '@/src/lib/constants'
 
 const ROW_CLASS = 'flex items-center gap-2 px-3 py-1 hover:bg-gray-50 text-xs whitespace-nowrap'
 
 export function FilterPlid({ players, selected, onChange, overrideClass = WIDTH_PLID }: {
-  players: { plid: number; name: string; count: number; tracked: boolean }[]
+  players: { plid: number; name: string; count: number }[]
   selected: Set<number>
   onChange: (s: Set<number>) => void
   overrideClass?: string
 }) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
+  const { myPlids } = useMyPlayers()
   //
   //  MyToggle uses inputName as the element id — useId keeps the ids unique when more than one
   //  FilterPlid is on a page
@@ -55,13 +58,13 @@ export function FilterPlid({ players, selected, onChange, overrideClass = WIDTH_
   }, [open])
 
   const allSelected = selected.size === players.length
-  const trackedPlids = players.filter(p => p.tracked).map(p => p.plid)
+  const minePlids = players.filter(p => myPlids.includes(p.plid)).map(p => p.plid)
   const label = allSelected ? 'All' : `${selected.size} / ${players.length}`
   const allRowClass = `${ROW_CLASS} border-b border-gray-100 font-medium`
   const allInputName = `${idBase}_all`
   //
   //  One prepared row per player: toggle id, checked state (unticked while All) and row class
-  //  (green when tracked)
+  //  (amber when in My players)
   //
   const playerRows = players.map(p => ({
     plid:      p.plid,
@@ -69,7 +72,7 @@ export function FilterPlid({ players, selected, onChange, overrideClass = WIDTH_
     count:     p.count,
     inputName: `${idBase}_${p.plid}`,
     checked:   !allSelected && selected.has(p.plid),
-    rowClass:  p.tracked ? `${ROW_CLASS} text-green-700` : ROW_CLASS
+    rowClass:  minePlids.includes(p.plid) ? `${ROW_CLASS} text-amber-700` : ROW_CLASS
   }))
 
   //--------------------------------------------------------------------------------------------
@@ -80,10 +83,10 @@ export function FilterPlid({ players, selected, onChange, overrideClass = WIDTH_
   }
 
   //--------------------------------------------------------------------------------------------
-  //  selectTracked — selects only the tracked players
+  //  selectMine — selects only the players in My players
   //--------------------------------------------------------------------------------------------
-  function selectTracked() {
-    onChange(new Set(trackedPlids))
+  function selectMine() {
+    onChange(new Set(minePlids))
   }
 
   //--------------------------------------------------------------------------------------------
@@ -112,10 +115,10 @@ export function FilterPlid({ players, selected, onChange, overrideClass = WIDTH_
             <MyToggle inputName={allInputName} inputValue={allSelected} onChange={toggleAll} />
             All
           </div>
-          {trackedPlids.length > 0 && (
-            <MyButton type='button' onClick={selectTracked}
-              overrideClass='w-full text-left px-3 py-1 hover:bg-green-50 text-xs text-green-700 font-medium border-b border-gray-100 whitespace-nowrap bg-white justify-start h-auto md:h-auto rounded-none'>
-              ● Select tracked ({trackedPlids.length})
+          {minePlids.length > 0 && (
+            <MyButton type='button' onClick={selectMine}
+              overrideClass='w-full text-left px-3 py-1 hover:bg-amber-50 text-xs text-amber-700 font-medium border-b border-gray-100 whitespace-nowrap bg-white justify-start h-auto md:h-auto rounded-none'>
+              ★ Select my players ({minePlids.length})
             </MyButton>
           )}
           {playerRows.map(r => (
