@@ -12,6 +12,17 @@ export const ROBOT_PLAYER_NAME = 'Robot'
 export const SESSION_STORAGE_PREFIX = `${SessionStorageKeyPrefix}br_`
 
 //
+//  localStorage key for "My players" — the pl_plids a person has starred in this browser
+//  (useMyPlayers)
+//
+export const MY_PLAYERS_STORAGE_KEY = `${SESSION_STORAGE_PREFIX}my_players`
+
+//
+//  Number of sessions in the home page's Latest sessions list (HomeStart)
+//
+export const HOME_LATEST_SESSIONS_LIMIT = 10
+
+//
 //  Default span (in days) the Pipeline page's "To" date defaults to, ahead of the
 //  automatic "From" date — a starting point for the incremental catch-up workflow,
 //  which you then advance forward each run
@@ -38,10 +49,11 @@ export const TOURNAMENT_GROUP_SQL_EXPR =
   `CASE WHEN RIGHT(se_tournament,1)='A' THEN 'A' WHEN RIGHT(se_tournament,1)='B' THEN 'B' ELSE '${TOURNAMENT_DEFAULT_GROUP}' END`
 
 //
-//  NZB club id for AKBC (the primary club this project scrapes) — used to filter
-//  nzbridge.co.nz results pages by club during the AKBC scrape step
+//  nzbridge club number (club_nzb) for AKBC (the primary club this project scrapes) — used
+//  to filter nzbridge.co.nz results pages by club during the AKBC scrape step, and stored
+//  as s1_club_nzb / se_club_nzb for every session the AKBC search finds
 //
-export const BRIDGE_CLUB_ID = 106
+export const AKBC_CLUB_NZB = 106
 
 //
 //  Request timeout for a single scrape HTML fetch before aborting. Used by fetchHtml.ts and by
@@ -86,26 +98,40 @@ export const NZB_SEARCH_ROW_CAP = 100
 //  nzbridge bookmarklets (rows 1e AKBC, 2e Tracked): pause before every nzbridge fetch after
 //  the first; the most AKBC days per click; the most tracked session pages per click
 //
-export const NZB_BOOKMARKLET_DELAY_MS = 5_000
+export const NZB_BOOKMARKLET_DELAY_MS = 1_000
+//
+//  The shortest pause the "Delay (s)" box on /owner/pipeline can set for a bookmark
+//
+export const NZB_BOOKMARKLET_DELAY_MIN_MS = 1_000
 export const AKBC_BOOKMARKLET_MAX_DAYS = 14
 export const TRACKED_BOOKMARKLET_MAX_SESSIONS = 200
 
 //
-//  Club names on nzbridge pages that Build Sessions stores under another name, so each
-//  club has one tcl_clubs row. nzbridge keeps the name a session was uploaded with:
-//  AKBC sessions uploaded before ~2026-11-20 say "Remuera Bowls & Bridge Inc" (older ones
-//  "Auckland"), later ones "RBB Auckland" — the name tcl_clubs holds for club 106 since
-//  the 2026-12-12 rename. Without this, an older AKBC session gets se_club_nzb NULL.
+//  tcl_clubs row for "No club" — stored in pl_club_nzb / s1_club_nzb / se_club_nzb when a
+//  club label on a page matches no tcl_clubs name (or a player has no club). 0 is not an
+//  nzbridge club number (998 and 999 are real clubs locally), and the tcl_clubs refresh from
+//  the page dropdown never overwrites it
 //
-export const NZB_CLUB_NAME_ALIASES: Record<string, string> = {
-  'Auckland':                   'RBB Auckland',
-  'Remuera Bowls & Bridge Inc': 'RBB Auckland',
-}
+export const NO_CLUB_NZB = 0
+
+//
+//  tcl_clubs row for "Archive" — players moved out of the way (listed last in the Players
+//  admin). A local number, never overwritten by the tcl_clubs refresh
+//
+export const ARCHIVE_CLUB_NZB = 997
+
+//
+//  Former club names nzbridge still shows on some older sessions, with the club's number.
+//  Its dropdown (tcl_clubs) lists only current names, so these would otherwise match nothing
+//
+export const FORMER_CLUB_LABELS: { label: string; club_nzb: number }[] = [
+  { label: 'Remuera Bowls & Bridge Inc', club_nzb: AKBC_CLUB_NZB }
+]
 
 //
 //  MP percentage clamp bounds — a raw scraped score outside this range is treated as
 //  unreliable and clamped/reset. Used both at scrape time (normaliseScore) and again at
-//  build time (buildSteps.ts's SQL clamp on re_score)
+//  build time (buildSteps.ts's SQL clamp on re_score_value)
 //
 export const MP_PERCENTAGE_MIN = 25
 export const MP_PERCENTAGE_MAX = 75
@@ -124,7 +150,7 @@ export const VP_SCORE_SANITY_RESET = 10
 export const VP_SCORE_HARD_CAP = 999
 
 //
-//  Sentinel s1_score_type/se_scoring value for a scraped score whose suffix isn't a recognized
+//  Sentinel s1_score_type/se_score_type value for a scraped score whose suffix isn't a recognized
 //  type (PCT/VP/XIMP). Used instead of silently dropping the row (pipelineScrape.ts's
 //  parseScore), so a session with an unhandled scoring format still lands in
 //  ts1_sessions/tse_sessions as visible, queryable data rather than vanishing with no trace.
@@ -171,8 +197,8 @@ export const ROWS_PER_PAGE = 20
 export const FILTER_DEBOUNCE_MS = 300
 
 //
-//  Recognized scoring types shown in scoring-type UI (ScoringTypeSelect/ScoringTypeToggle, and
-//  BuildDataViewer's se_scoring filter) — single source of truth so adding a new type is a
+//  Recognized scoring types shown in scoring-type UI (ScoreTypeSelect/ScoreTypeToggle, and
+//  BuildDataViewer's se_score_type filter) — single source of truth so adding a new type is a
 //  one-line change here instead of hunting down every duplicate
 //
 export const SCORING_TYPES = ['MP', 'VP', 'XIMP'] as const
@@ -261,12 +287,11 @@ export const WIDTH_TOURNAMENT_NAME = 'w-96'
 export const WIDTH_NZB = 'w-32'
 export const WIDTH_PAID = 'w-32'
 export const WIDTH_NAME = 'w-40'
-export const WIDTH_TRACKED = 'w-16'
+export const WIDTH_MY_PLAYER = 'w-16'
 export const WIDTH_RATING_MIN = 'w-24'
 export const WIDTH_A_POINTS_MIN = 'w-24'
 export const WIDTH_DATE = 'w-32'
 export const WIDTH_IS_SUMMARY = 'w-40'
 export const WIDTH_PLID = 'w-40'
-export const WIDTH_SEID = 'w-20'
 export const WIDTH_RUN_ID = 'w-20'
 export const WIDTH_EVENT_TYPE = 'w-24'

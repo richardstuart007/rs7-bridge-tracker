@@ -46,7 +46,7 @@ interface LookupProps {
 //  selects; each wrapper loads its own options and passes them in
 //----------------------------------------------------------------------------------
 function LookupBase({ options, selected, onChange, overrideClass }: {
-  options: string[]
+  options: (string | { value: string; label: string })[]
   selected: Set<string>
   onChange: (s: Set<string>) => void
   overrideClass?: string
@@ -63,19 +63,21 @@ function LookupBase({ options, selected, onChange, overrideClass }: {
 }
 
 //----------------------------------------------------------------------------------
-//  ClubSelect — LookupBase self-loading its options from getAllClubs (cl_club)
+//  ClubSelect — LookupBase self-loading its options from getAllClubs: each option's
+//  value is the club number (cl_club_nzb, as a string) and its label the name
+//  (cl_club), so `selected` / onOptionsLoaded hold club numbers, never names
 //----------------------------------------------------------------------------------
 export function ClubSelect({ selected, onChange, onOptionsLoaded, overrideClass }: LookupProps) {
-  const [options, setOptions] = useState<string[]>([])
+  const [options, setOptions] = useState<{ value: string; label: string }[]>([])
   const cbRef = useRef(onOptionsLoaded)
   cbRef.current = onOptionsLoaded
   useEffect(() => {
     (async () => {
       try {
         const rows = await getAllClubs()
-        const opts = (rows as { cl_club: string }[]).map(r => r.cl_club)
+        const opts = (rows as { cl_club_nzb: number; cl_club: string }[]).map(r => ({ value: String(r.cl_club_nzb), label: r.cl_club }))
         setOptions(opts)
-        cbRef.current?.(opts)
+        cbRef.current?.(opts.map(o => o.value))
       } catch (err) { console.error(err) }
     })()
   }, [])

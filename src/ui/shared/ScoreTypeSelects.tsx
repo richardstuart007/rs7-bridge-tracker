@@ -8,10 +8,10 @@ import { SCORING_TYPES, WIDTH_SCORING } from '@/src/lib/constants'
 const SELECT_OVERRIDE_CLASS = 'w-full rounded border border-gray-300 px-1 py-0.5 text-xs font-normal h-auto md:h-auto'
 
 //----------------------------------------------------------------------------------------------
-//  ScoringTypeSelect — <select> dropdown over the shared SCORING_TYPES list, with an optional
+//  ScoreTypeSelect — <select> dropdown over the shared SCORING_TYPES list, with an optional
 //  'all' choice. Single source of truth for this option list lives in constants.ts.
 //----------------------------------------------------------------------------------------------
-export function ScoringTypeSelect({
+export function ScoreTypeSelect({
   value, onChange, includeAll = false, allValue = 'all', allLabel = 'All', overrideClass = SELECT_OVERRIDE_CLASS
 }: {
   value: string
@@ -30,9 +30,9 @@ export function ScoringTypeSelect({
 }
 
 //----------------------------------------------------------------------------------------------
-//  ScoringTypeToggle — pill/toggle button group over the shared SCORING_TYPES list.
+//  ScoreTypeToggle — pill/toggle button group over the shared SCORING_TYPES list.
 //----------------------------------------------------------------------------------------------
-export function ScoringTypeToggle({ value, onChange }: {
+export function ScoreTypeToggle({ value, onChange }: {
   value: (typeof SCORING_TYPES)[number]
   onChange: (value: (typeof SCORING_TYPES)[number]) => void
 }) {
@@ -55,11 +55,11 @@ export function ScoringTypeToggle({ value, onChange }: {
 }
 
 //----------------------------------------------------------------------------------------------
-//  ScoringTypeMultiSelect — checkbox-dropdown multi-select over the shared SCORING_TYPES list,
+//  ScoreTypeMultiSelect — checkbox-dropdown multi-select over the shared SCORING_TYPES list,
 //  for filter bars where more than one scoring type can be selected at once (every option
 //  selected = no filter, matching MySelectMulti's standard convention).
 //----------------------------------------------------------------------------------------------
-export function ScoringTypeMultiSelect({ selected, onChange, overrideClass = WIDTH_SCORING }: {
+export function ScoreTypeMultiSelect({ selected, onChange, overrideClass = WIDTH_SCORING }: {
   selected: Set<string>
   onChange: (s: Set<string>) => void
   overrideClass?: string
@@ -68,18 +68,30 @@ export function ScoringTypeMultiSelect({ selected, onChange, overrideClass = WID
 }
 
 //----------------------------------------------------------------------------------------------
-//  formatScoringValue — MP renders as a percentage, every other scoring type (VP, XIMP, ...)
+//  formatScoreValue — MP renders as a percentage, every other scoring type (VP, XIMP, ...)
 //  renders as a plain number (agreed 2026-07-28: XIMP displays like VP, no unit suffix).
 //----------------------------------------------------------------------------------------------
-export function formatScoringValue(scoring: string, value: number | string | null | undefined): string {
+export function formatScoreValue(score_type: string, value: number | string | null | undefined): string {
   if (value === null || value === undefined) return '—'
   const n = typeof value === 'string' ? parseFloat(value) : value
-  return scoring === 'MP' ? `${n.toFixed(2)}%` : n.toFixed(2)
+  return score_type === 'MP' ? `${n.toFixed(2)}%` : n.toFixed(2)
 }
 
 //----------------------------------------------------------------------------------------------
-//  scoringAvgLabel — column/header label for a scoring type's average value.
+//  mostPlayedScoreType — the scoring type with the most results (summaries excluded), used as
+//  the starting choice for a player's partners or one partnership; the first of SCORING_TYPES
+//  on a tie or when there are none.
 //----------------------------------------------------------------------------------------------
-export function scoringAvgLabel(scoring: string): string {
-  return scoring === 'MP' ? 'Avg %' : `Avg ${scoring}`
+export function mostPlayedScoreType(results: { score_type: string; is_summary?: boolean | null }[]): (typeof SCORING_TYPES)[number] {
+  const counted = results.filter(r => r.is_summary !== true)
+  const counts = SCORING_TYPES.map(s => counted.filter(r => r.score_type === s).length)
+  const mostPlayed = SCORING_TYPES[counts.indexOf(Math.max(...counts))]
+  return mostPlayed
+}
+
+//----------------------------------------------------------------------------------------------
+//  scoreTypeAvgLabel — column/header label for a scoring type's average value.
+//----------------------------------------------------------------------------------------------
+export function scoreTypeAvgLabel(score_type: string): string {
+  return score_type === 'MP' ? 'Avg %' : `Avg ${score_type}`
 }

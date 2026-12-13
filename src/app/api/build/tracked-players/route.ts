@@ -5,7 +5,7 @@
 //    this click logs under (the next free step-2 batch of the current run).
 //
 //    Returns:
-//      { run_id, batch, players: [{ plid, name, nzb, sub_sub }] } — sub_sub is the player's
+//      { run_id, batch, players: [{ plid, name, player_nzb, sub_sub }] } — sub_sub is the player's
 //      2-digit index, used for its per-player log row (as the cron's per-player rows)
 //      500 { error } on failure
 //
@@ -33,7 +33,7 @@ export async function GET() {
     const run_id  = await resolvePipRunId(2, false)
     const batch   = await nextPipBatch(run_id, 2)
     const tracked = await getTrackedPlayers()
-    const players = tracked.map((p, i) => ({ plid: p.pl_plid, name: p.pl_name, nzb: p.pl_nzb, sub_sub: String(i + 1).padStart(2, '0') }))
+    const players = tracked.map((p, i) => ({ plid: p.pl_plid, name: p.pl_name, player_nzb: p.pl_player_nzb, sub_sub: String(i + 1).padStart(2, '0') }))
     const response = NextResponse.json({ run_id, batch, players }, { headers })
     return response
   } catch (err) {

@@ -159,8 +159,11 @@ function TseSessionsSection() {
       <h5 className={H5}>Summary</h5>
       <p className={P}>
         Inserts one row per <Code>ts1_sessions</Code> row not already present, deriving day-of-week from
-        the date and MP/VP scoring from the score type; maps old club names through
-        <Code>NZB_CLUB_NAME_ALIASES</Code> (<Code>Auckland</Code> / <Code>Remuera Bowls &amp; Bridge Inc</Code> → <Code>RBB Auckland</Code>).
+        the date and MP/VP scoring from the score type; copies the club number{' '}
+        <Code>s1_club_nzb</Code> into <Code>se_club_nzb</Code> (set at scrape time from the page&apos;s club
+        dropdown — <Code>AKBC_CLUB_NZB</Code> for AKBC searches, <Code>NO_CLUB_NZB</Code> when the label
+        matches no <Code>tcl_clubs</Code> name), then fixes up any existing <Code>NO_CLUB_NZB</Code> session
+        whose club a later import now knows.
       </p>
       <h5 className={H5}>Details</h5>
       <ol className={OL}>
@@ -173,7 +176,7 @@ function TseSessionsSection() {
 
       <h4 className={H4}>Consumers</h4>
       <h5 className={H5}>Build Results</h5>
-      <p className={P}>Joined for date/scoring context (<Code>se_scoring</Code>, <Code>se_date</Code>).</p>
+      <p className={P}>Joined for date/scoring context (<Code>se_score_type</Code>, <Code>se_date</Code>).</p>
       <h5 className={H5}>Update Stats</h5>
       <p className={P}>Joined for the <Code>se_is_summary</Code> filter and tournament-group derivation (<Code>se_tournament</Code>).</p>
       <h5 className={H5}>Home / Session detail / Rankings pages</h5>
@@ -197,9 +200,9 @@ function TreResultsSection() {
     <div>
       <h4 className={H4}>Purpose</h4>
       <p className={P}>
-        Production: one row per player per session. <Code>re_score</Code> holds the session's value
+        Production: one row per player per session. <Code>re_score_value</Code> holds the session's value
         regardless of scoring type — clamped to 25–75 for MP, hard-capped at 999 for VP; the
-        containing session's <Code>tse_sessions.se_scoring</Code> says which interpretation applies.
+        containing session's <Code>tse_sessions.se_score_type</Code> says which interpretation applies.
         <Code>re_paid</Code> links to the partnership via <Code>tpa_partners</Code>.
       </p>
 
@@ -303,9 +306,9 @@ function UpdateStatsSection() {
       <h5 className={H5}>Details</h5>
       <ol className={OL}>
         <li>Group derivation - <Code>TOURNAMENT_GROUP_SQL_EXPR</Code>: last character of <Code>se_tournament</Code> is <Code>&apos;A&apos;</Code> or <Code>&apos;B&apos;</Code>, else defaults to <Code>TOURNAMENT_DEFAULT_GROUP</Code> (<Code>&apos;C&apos;</Code>)</li>
-        <li>Player stats - grouped by player and scoring type (via <Code>unnest(ARRAY[pa_plid1, pa_plid2])</Code>, <Code>GROUP BY ..., se_scoring</Code>) — session count, average and stddev per scoring type present, filtered to <Code>se_is_summary IS NOT TRUE</Code></li>
+        <li>Player stats - grouped by player and scoring type (via <Code>unnest(ARRAY[pa_plid1, pa_plid2])</Code>, <Code>GROUP BY ..., se_score_type</Code>) — session count, average and stddev per scoring type present, filtered to <Code>se_is_summary IS NOT TRUE</Code></li>
         <li>Partner stats - same aggregation, grouped by <Code>re_paid</Code> directly (no unnest)</li>
-        <li>Upsert - <Code>ON CONFLICT (a1_plid, a1_group, a1_scoring)</Code> / <Code>(a2_paid, a2_group, a2_scoring)</Code>, so each group can be re-run independently</li>
+        <li>Upsert - <Code>ON CONFLICT (a1_plid, a1_group, a1_score_type)</Code> / <Code>(a2_paid, a2_group, a2_score_type)</Code>, so each group can be re-run independently</li>
       </ol>
 
       <h4 className={H4}>Output</h4>
@@ -456,8 +459,11 @@ function BuildSessionsSection() {
       <h5 className={H5}>Summary</h5>
       <p className={P}>
         Inserts one row per <Code>ts1_sessions</Code> row not already present, deriving day-of-week
-        from the date and MP/VP scoring from the score type; maps old club names through
-        <Code>NZB_CLUB_NAME_ALIASES</Code> (<Code>Auckland</Code> / <Code>Remuera Bowls &amp; Bridge Inc</Code> → <Code>RBB Auckland</Code>).
+        from the date and MP/VP scoring from the score type; copies the club number{' '}
+        <Code>s1_club_nzb</Code> into <Code>se_club_nzb</Code> (set at scrape time from the page&apos;s club
+        dropdown — <Code>AKBC_CLUB_NZB</Code> for AKBC searches, <Code>NO_CLUB_NZB</Code> when the label
+        matches no <Code>tcl_clubs</Code> name), then fixes up any existing <Code>NO_CLUB_NZB</Code> session
+        whose club a later import now knows.
       </p>
       <h5 className={H5}>Details</h5>
       <ol className={OL}>
@@ -470,7 +476,7 @@ function BuildSessionsSection() {
 
       <h4 className={H4}>Consumers</h4>
       <h5 className={H5}>Build Results</h5>
-      <p className={P}>Joined for date/scoring context (<Code>se_scoring</Code>, <Code>se_date</Code>).</p>
+      <p className={P}>Joined for date/scoring context (<Code>se_score_type</Code>, <Code>se_date</Code>).</p>
       <h5 className={H5}>Update Stats</h5>
       <p className={P}>Joined for the <Code>se_is_summary</Code> filter and tournament-group derivation (<Code>se_tournament</Code>).</p>
       <h5 className={H5}>Home / Session detail / Rankings pages</h5>

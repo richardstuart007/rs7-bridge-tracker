@@ -17,13 +17,13 @@ const GRP_EXPR = TOURNAMENT_GROUP_SQL_EXPR
 //  constants (partnerships accumulate shared sessions far slower), so each gets its own CASE.
 //
 const MIN_RANKING_SESSIONS_CASE_SQL = `
-  CASE a1_scoring
+  CASE a1_score_type
     WHEN 'MP' THEN ${MIN_RANKING_SESSIONS_MP}
     WHEN 'VP' THEN ${MIN_RANKING_SESSIONS_VP}
     WHEN 'XIMP' THEN ${MIN_RANKING_SESSIONS_XIMP}
   END`
 const MIN_RANKING_SESSIONS_CASE_SQL_A2 = `
-  CASE a2_scoring
+  CASE a2_score_type
     WHEN 'MP' THEN ${MIN_RANKING_SESSIONS_PARTNER_MP}
     WHEN 'VP' THEN ${MIN_RANKING_SESSIONS_PARTNER_VP}
     WHEN 'XIMP' THEN ${MIN_RANKING_SESSIONS_PARTNER_XIMP}
@@ -59,24 +59,24 @@ export async function computePlayerGroupStats(grp: string): Promise<{ inserted: 
     caller: `statsCompute/player-${grp}`,
     table: 'ta1_player_stats',
     query: `INSERT INTO ta1_player_stats
-              (a1_plid, a1_group, a1_scoring, a1_sessions, a1_avg, a1_stddev)
+              (a1_plid, a1_group, a1_score_type, a1_sessions, a1_score_avg, a1_score_stddev)
             SELECT u.plid,
                    ${isAll ? "'all'" : '$1::varchar'},
-                   se_scoring,
+                   se_score_type,
                    COUNT(*)::integer,
-                   COALESCE(ROUND(AVG(re_score)::numeric, 2), 0),
-                   ROUND(STDDEV_SAMP(re_score)::numeric, 2)
+                   COALESCE(ROUND(AVG(re_score_value)::numeric, 2), 0),
+                   ROUND(STDDEV_SAMP(re_score_value)::numeric, 2)
             FROM tre_results
             JOIN tse_sessions ON se_seid = re_seid
             JOIN tpa_partners ON pa_paid = re_paid
             CROSS JOIN LATERAL unnest(ARRAY[pa_plid1, pa_plid2]) AS u(plid)
             WHERE se_is_summary IS NOT TRUE
             ${isAll ? '' : `AND ${GRP_EXPR} = $1`}
-            GROUP BY u.plid, se_scoring
-            ON CONFLICT (a1_plid, a1_group, a1_scoring) DO UPDATE SET
+            GROUP BY u.plid, se_score_type
+            ON CONFLICT (a1_plid, a1_group, a1_score_type) DO UPDATE SET
               a1_sessions = EXCLUDED.a1_sessions,
-              a1_avg      = EXCLUDED.a1_avg,
-              a1_stddev   = EXCLUDED.a1_stddev
+              a1_score_avg      = EXCLUDED.a1_score_avg,
+              a1_score_stddev   = EXCLUDED.a1_score_stddev
             RETURNING 1`,
     params: isAll ? [] : [grp],
     isupdate: true
@@ -101,14 +101,14 @@ export async function computePlayerGroupStats(grp: string): Promise<{ inserted: 
                 a1_group_total = sub.group_total,
                 a1_pct_rank    = sub.pct_rank
             FROM (
-              SELECT a1_plid, a1_scoring,
-                     RANK() OVER (PARTITION BY a1_scoring ORDER BY a1_avg DESC) AS avg_rank,
-                     COUNT(*) OVER (PARTITION BY a1_scoring) AS group_total,
-                     PERCENT_RANK() OVER (PARTITION BY a1_scoring ORDER BY a1_stddev NULLS LAST) AS pct_rank
+              SELECT a1_plid, a1_score_type,
+                     RANK() OVER (PARTITION BY a1_score_type ORDER BY a1_score_avg DESC) AS avg_rank,
+                     COUNT(*) OVER (PARTITION BY a1_score_type) AS group_total,
+                     PERCENT_RANK() OVER (PARTITION BY a1_score_type ORDER BY a1_score_stddev NULLS LAST) AS pct_rank
               FROM ta1_player_stats
               WHERE a1_group = $1 AND a1_sessions >= ${MIN_RANKING_SESSIONS_CASE_SQL}
             ) sub
-            WHERE t.a1_group = $1 AND t.a1_plid = sub.a1_plid AND t.a1_scoring = sub.a1_scoring`,
+            WHERE t.a1_group = $1 AND t.a1_plid = sub.a1_plid AND t.a1_score_type = sub.a1_score_type`,
     params: [grp],
     isupdate: true
   })
@@ -155,22 +155,22 @@ export async function computePartnerGroupStats(grp: string): Promise<{ inserted:
     caller: `statsCompute/partner-${grp}`,
     table: 'ta2_partner_stats',
     query: `INSERT INTO ta2_partner_stats
-              (a2_paid, a2_group, a2_scoring, a2_sessions, a2_avg, a2_stddev)
+              (a2_paid, a2_group, a2_score_type, a2_sessions, a2_score_avg, a2_score_stddev)
             SELECT re_paid,
                    ${isAll ? "'all'" : '$1::varchar'},
-                   se_scoring,
+                   se_score_type,
                    COUNT(*)::integer,
-                   COALESCE(ROUND(AVG(re_score)::numeric, 2), 0),
-                   ROUND(STDDEV_SAMP(re_score)::numeric, 2)
+                   COALESCE(ROUND(AVG(re_score_value)::numeric, 2), 0),
+                   ROUND(STDDEV_SAMP(re_score_value)::numeric, 2)
             FROM tre_results
             JOIN tse_sessions ON se_seid = re_seid
             WHERE se_is_summary IS NOT TRUE
             ${isAll ? '' : `AND ${GRP_EXPR} = $1`}
-            GROUP BY re_paid, se_scoring
-            ON CONFLICT (a2_paid, a2_group, a2_scoring) DO UPDATE SET
+            GROUP BY re_paid, se_score_type
+            ON CONFLICT (a2_paid, a2_group, a2_score_type) DO UPDATE SET
               a2_sessions = EXCLUDED.a2_sessions,
-              a2_avg      = EXCLUDED.a2_avg,
-              a2_stddev   = EXCLUDED.a2_stddev
+              a2_score_avg      = EXCLUDED.a2_score_avg,
+              a2_score_stddev   = EXCLUDED.a2_score_stddev
             RETURNING 1`,
     params: isAll ? [] : [grp],
     isupdate: true
@@ -192,13 +192,13 @@ export async function computePartnerGroupStats(grp: string): Promise<{ inserted:
             SET a2_avg_rank    = sub.avg_rank,
                 a2_group_total = sub.group_total
             FROM (
-              SELECT a2_paid, a2_scoring,
-                     RANK() OVER (PARTITION BY a2_scoring ORDER BY a2_avg DESC) AS avg_rank,
-                     COUNT(*) OVER (PARTITION BY a2_scoring) AS group_total
+              SELECT a2_paid, a2_score_type,
+                     RANK() OVER (PARTITION BY a2_score_type ORDER BY a2_score_avg DESC) AS avg_rank,
+                     COUNT(*) OVER (PARTITION BY a2_score_type) AS group_total
               FROM ta2_partner_stats
               WHERE a2_group = $1 AND a2_sessions >= ${MIN_RANKING_SESSIONS_CASE_SQL_A2}
             ) sub
-            WHERE t.a2_group = $1 AND t.a2_paid = sub.a2_paid AND t.a2_scoring = sub.a2_scoring`,
+            WHERE t.a2_group = $1 AND t.a2_paid = sub.a2_paid AND t.a2_score_type = sub.a2_score_type`,
     params: [grp],
     isupdate: true
   })

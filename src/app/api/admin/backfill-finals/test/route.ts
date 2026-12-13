@@ -26,16 +26,16 @@ export async function POST() {
     const beforeResult = await table_query({
       caller: 'backfill-finals/test/before',
       table: 'tse_sessions',
-      query: `SELECT se_run_id, se_name, se_is_summary
+      query: `SELECT se_run_id, se_event_name, se_is_summary
               FROM tse_sessions WHERE se_run_id = ANY($1)
               ORDER BY se_run_id`,
       params: [TEST_RUN_IDS] as unknown as (string | number | boolean | null)[]
     })
     if (!beforeResult.ok) throw new Error('backfill-finals/test/before: ' + beforeResult.error)
-    const before = beforeResult.data as { se_run_id: number; se_name: string; se_is_summary: boolean | null }[]
+    const before = beforeResult.data as { se_run_id: number; se_event_name: string; se_is_summary: boolean | null }[]
 
     log.push(`DB state before reset:`)
-    for (const r of before) log.push(`  run_id=${r.se_run_id} se_is_summary=${r.se_is_summary} name="${r.se_name}"`)
+    for (const r of before) log.push(`  run_id=${r.se_run_id} se_is_summary=${r.se_is_summary} name="${r.se_event_name}"`)
 
     // Step 2 — reset those sessions to NULL
     await table_query({
@@ -84,16 +84,16 @@ export async function POST() {
     const afterResult = await table_query({
       caller: 'backfill-finals/test/after',
       table: 'tse_sessions',
-      query: `SELECT se_run_id, se_name, se_is_summary
+      query: `SELECT se_run_id, se_event_name, se_is_summary
               FROM tse_sessions WHERE se_run_id = ANY($1)
               ORDER BY se_run_id`,
       params: [TEST_RUN_IDS] as unknown as (string | number | boolean | null)[]
     })
     if (!afterResult.ok) throw new Error('backfill-finals/test/after: ' + afterResult.error)
-    const after = afterResult.data as { se_run_id: number; se_name: string; se_is_summary: boolean | null }[]
+    const after = afterResult.data as { se_run_id: number; se_event_name: string; se_is_summary: boolean | null }[]
 
     log.push(`DB state after update:`)
-    for (const r of after) log.push(`  run_id=${r.se_run_id} se_is_summary=${r.se_is_summary} name="${r.se_name}"`)
+    for (const r of after) log.push(`  run_id=${r.se_run_id} se_is_summary=${r.se_is_summary} name="${r.se_event_name}"`)
 
     return NextResponse.json({ log, after })
   } catch (err) {

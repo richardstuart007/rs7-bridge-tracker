@@ -11,13 +11,15 @@
 //      request body — the saved page's HTML, as plain text
 //      ?run_id=N    — optional: the page is that one session's own page (bookmarklets); only
 //                     its rows are written and the row cap check is skipped
+//      ?day=YYYY-MM-DD — optional: the day searched (bookmark 1e), logged as searched when
+//                     the page holds no sessions
 //      ?group=tracked — optional: the tracked bookmarklet (row 2e). Builds as group 'tracked'
 //                     and writes NO log row — the click's per-player rows and its combined
 //                     row come from /api/build/tracked-missing and /api/build/tracked-done
 //
 //    Returns:
-//      JSON summary { run_id, batch, from_date, to_date, run_ids, pairs, players_created, sessions,
-//      results }; 400 { error, empty, capped } when the page holds no sessions (empty: true), is
+//      JSON summary { run_id, batch, from_date, to_date, run_ids, stored, pairs, players_created,
+//      sessions, results } (stored = run_ids skipped as already stored); 400 { error, empty, capped } when the page holds no sessions (empty: true), is
 //      the Cloudflare page, or reaches nzbridge's row cap (capped: true); 500 { error } on failure
 //
 //  2) NOTES
@@ -33,11 +35,15 @@
 //                 so it can switch to its busy-day path
 //    2026-12-11 — optional ?run_id= (one session's page) and ?group=tracked (tracked
 //                 bookmarklet: tracked build, no log row)
+//    2026-12-12 — passes group to importAkbcPage: akbc pages store s1_club_nzb AKBC_CLUB_NZB,
+//                 tracked pages match each session's club label against tcl_clubs
+//    2026-12-13 — an AKBC day page's already-stored sessions are skipped; reply adds `stored`
+//    2026-12-13 — optional ?day=: a day with no sessions gets a log row
 //==============================================================================================
 
 import { NextRequest, NextResponse } from 'next/server'
 import { resolvePipRunId, nextPipBatch, logPipelineStep } from '@/src/lib/actions/pipelineLog'
-import { importAkbcPage } from '@/src/lib/actions/pipelineScrape'
+import { importAkbcPage, logAkbcDaySearched } from '@/src/lib/actions/pipelineScrape'
 import { buildSessionsFromStaging, buildResultsFromStaging } from '@/src/lib/actions/buildSteps'
 import { cronStart, cronEnd, cronFail } from '@/src/lib/actions/cronTrace'
 import { nzbCorsHeaders, nzbCorsPreflight } from '@/src/lib/nzbCors'
@@ -58,12 +64,15 @@ export async function POST(request: NextRequest) {
   const group: 'akbc' | 'tracked' = q.get('group') === 'tracked' ? 'tracked' : 'akbc'
   const rawRunId = Number(q.get('run_id'))
   const onlyRunId = Number.isInteger(rawRunId) && rawRunId > 0 ? rawRunId : undefined
+  const rawDay = q.get('day') ?? ''
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(rawDay) ? rawDay : null
   const html = await request.text()
   await cronStart(ROUTE, { bytes: html.length, group, run_id: onlyRunId })
   try {
     const t0 = Date.now()
-    const imported = await importAkbcPage(html, onlyRunId)
+    const imported = await importAkbcPage(html, onlyRunId, group)
     if (imported.message || !imported.from_date || !imported.to_date) {
+      if (imported.empty && day !== null) await logAkbcDaySearched(day)
       await cronEnd(ROUTE, `nothing imported — ${imported.message}`)
       return NextResponse.json({ error: imported.message, empty: imported.empty, capped: imported.capped }, { status: 400, headers })
     }
@@ -90,7 +99,7 @@ export async function POST(request: NextRequest) {
 
     const summary = {
       run_id, batch, from_date: imported.from_date, to_date: imported.to_date,
-      run_ids: imported.run_ids, pairs: imported.pairs_total, players_created: imported.players_created,
+      run_ids: imported.run_ids, stored: imported.stored, pairs: imported.pairs_total, players_created: imported.players_created,
       sessions: sessions.inserted, results: results.inserted
     }
     await cronEnd(ROUTE, `${imported.from_date}–${imported.to_date}: ${imported.run_ids} sessions, ${imported.pairs_total} pairs, ${sessions.inserted} built sessions, ${results.inserted} built results, ${imported.players_created} new players`)

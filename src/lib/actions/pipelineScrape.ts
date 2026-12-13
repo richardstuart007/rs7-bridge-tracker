@@ -7,7 +7,9 @@ import { table_upsert } from 'rs7-shared/table_upsert'
 import { table_truncate } from 'rs7-shared/table_truncate'
 import { write_logging } from 'rs7-shared/write_logging'
 import { extractRunIds, parseDate } from '@/src/lib/scrapeUtils'
-import { logPipelineStep, resolvePipRunId } from '@/src/lib/actions/pipelineLog'
+import { logPipelineStep, nextPipBatch, resolvePipRunId } from '@/src/lib/actions/pipelineLog'
+import { cleanClubLabel, parseClubOptions } from '@/src/lib/scrape/parseHtml'
+import { refreshClubsFromPage, getClubNzbByLabel, matchClubNzb } from '@/src/lib/clubs'
 
 //
 //  PHASE7-TRACE — bring-up trace logging at severity 'P' (persists on prod, unlike 'I').
@@ -18,7 +20,7 @@ function trace(where: string, msg: string) {
   return result
 }
 import {
-  BRIDGE_CLUB_ID,
+  AKBC_CLUB_NZB,
   SCRAPE_FALLBACK_LOOKBACK_DAYS,
   FETCH_TIMEOUT_MS,
   TRACKED_SCRAPE_BATCH_SIZE,
@@ -28,7 +30,8 @@ import {
   VP_SCORE_SANITY_RESET,
   UNKNOWN_SCORE_TYPE,
   NZB_ORIGIN,
-  NZB_SEARCH_ROW_CAP
+  NZB_SEARCH_ROW_CAP,
+  NO_CLUB_NZB
 } from '@/src/lib/constants'
 
 const NZB_BASE = NZB_ORIGIN
@@ -159,7 +162,7 @@ type ParsedRow = {
   run_id:       number
   event_name:   string
   date:         string | null
-  club:         string
+  club:         string   // the club label as shown on the page — matched to a club_nzb on write
   player_names: string[]
   score_value:  number
   score_type:   'PCT' | 'VP' | 'XIMP' | typeof UNKNOWN_SCORE_TYPE
@@ -220,11 +223,9 @@ function parsePage(html: string): Map<number, ParsedRow[]> {
       const existing     = rowsByRunId.get(run_id) ?? []
       existing.push({
         //
-        //  collapse any internal whitespace in the club name (get() already trims the
-        //  ends) so it exact-matches tcl_clubs.cl_club at build time — same normalisation
-        //  player names get above
+        //  the club label only — persistSessionsFromPage turns it into s1_club_nzb
         //
-        run_id, event_name, date: parsedDate, club: get(colClub).replace(/\s+/g, ' '),
+        run_id, event_name, date: parsedDate, club: cleanClubLabel(get(colClub)),
         player_names,
         score_value: normaliseScore(score.value, score.type),
         score_type: score.type,
@@ -239,7 +240,7 @@ function parsePage(html: string): Map<number, ParsedRow[]> {
 
 //----------------------------------------------------------------------------------
 //  getOrCreatePlayer — returns the pl_plid for a whitespace-normalised name,
-//  inserting a tpl_players row (pl_nzb 0) when none exists; `created` says whether
+//  inserting a tpl_players row (pl_player_nzb 0) when none exists; `created` says whether
 //  a new row was made. Reselects after an ON CONFLICT no-op insert
 //----------------------------------------------------------------------------------
 async function getOrCreatePlayer(rawName: string): Promise<{ plid: number; created: boolean }> {
@@ -260,7 +261,7 @@ async function getOrCreatePlayer(rawName: string): Promise<{ plid: number; creat
     conflictColumn: 'pl_name',
     columnValuePairs: [
       { column: 'pl_name',             value: name },
-      { column: 'pl_nzb', value: 0 },
+      { column: 'pl_player_nzb', value: 0 },
     ]
   })
   if (!insertedResult.ok) throw new Error('pipelineScrape/getOrCreatePlayer/create: ' + insertedResult.error)
@@ -302,15 +303,46 @@ async function batchCheckMissing(runIds: number[]): Promise<number[]> {
 }
 
 //----------------------------------------------------------------------------------
+//  getStoredRunIds — which of the given run_ids are fully stored, so an AKBC import can
+//  skip them. Stricter than batchCheckMissing: the session must be built in tse_sessions
+//  WITH results, and have a known club. A session only staged, built without results, or
+//  stored as NO_CLUB_NZB is not "stored", so a re-import still completes it or fixes its club.
+//  Params:
+//    runIds — nzbridge run_ids
+//  Returns: the stored ones
+//----------------------------------------------------------------------------------
+export async function getStoredRunIds(runIds: number[]): Promise<number[]> {
+  if (runIds.length === 0) return []
+  const storedResult = await table_query({
+    caller: 'pipelineScrape/stored-run-ids',
+    table: 'tse_sessions',
+    query: `SELECT se_run_id FROM tse_sessions
+            WHERE se_run_id = ANY($1)
+              AND se_club_nzb <> ${NO_CLUB_NZB}
+              AND EXISTS (SELECT 1 FROM tre_results WHERE re_seid = se_seid)`,
+    params: [runIds] as unknown as (string | number | boolean | null)[],
+    skipCache: true
+  })
+  if (!storedResult.ok) throw new Error('pipelineScrape/getStoredRunIds: ' + storedResult.error)
+  const stored = (storedResult.data as { se_run_id: number }[]).map(r => r.se_run_id)
+  return stored
+}
+
+//----------------------------------------------------------------------------------
 //  persistSessionsFromPage — for every run_id in a parsed results page, upserts its
 //  ts1_sessions header + inserts every ts2_results pair row (creating players as
 //  needed), and deletes the ts1_sessions header again for any run_id that yielded no
 //  valid pairs. Shared by the AKBC day-search scrape (many run_ids per page) and the
 //  tracked per-run_id scrape (one). `toDate` (ISO YYYY-MM-DD) skips a session dated
 //  after the cap without any write (ISO strings compare lexicographically).
+//  `club_nzb` — the club of every session on the page when the caller knows it (the
+//  AKBC search: AKBC_CLUB_NZB); omitted → each session's club label is matched against
+//  tcl_clubs names (matchClubNzb), NO_CLUB_NZB when none matches. Stored as s1_club_nzb;
+//  s1_club keeps the label as scraped.
 //----------------------------------------------------------------------------------
-async function persistSessionsFromPage(rowsByRunId: Map<number, ParsedRow[]>, toDate?: string): Promise<{ pairs_total: number; players_created: number }> {
+async function persistSessionsFromPage(rowsByRunId: Map<number, ParsedRow[]>, toDate?: string, club_nzb?: number): Promise<{ pairs_total: number; players_created: number }> {
   let pairs_total = 0, players_created = 0
+  const clubNzbByLabel = club_nzb === undefined ? await getClubNzbByLabel('persistSessionsFromPage') : new Map<string, number>()
 
   for (const [run_id, rows] of rowsByRunId) {
     if (rows.length === 0) continue
@@ -324,6 +356,7 @@ async function persistSessionsFromPage(rowsByRunId: Map<number, ParsedRow[]>, to
 
     if (headerRow) {
       const event_type = headerRow.player_names.length === 4 ? 'teams' : 'pairs'
+      const s1_club_nzb = club_nzb ?? matchClubNzb(headerRow.club, clubNzbByLabel)
       const upsertTs1Result = await table_upsert({
         caller: 'pipelineScrape/upsert-ts1',
         table: 'ts1_sessions',
@@ -332,6 +365,7 @@ async function persistSessionsFromPage(rowsByRunId: Map<number, ParsedRow[]>, to
           { column: 's1_run_id',     value: run_id },
           { column: 's1_date',       value: headerRow.date },
           { column: 's1_club',       value: headerRow.club },
+          { column: 's1_club_nzb',   value: s1_club_nzb },
           { column: 's1_event_name', value: headerRow.event_name },
           { column: 's1_score_type', value: headerRow.score_type },
           { column: 's1_event_type', value: event_type },
@@ -406,8 +440,10 @@ async function persistSessionsFromPage(rowsByRunId: Map<number, ParsedRow[]>, to
 //  ts1_sessions + ts2_results rows via persistSessionsFromPage. Used by the tracked
 //  scrape, whose online-points discovery yields run_ids with no date/pair data.
 //  `toDate` (ISO YYYY-MM-DD) skips a session dated after the cap without any write.
+//  `club_nzb` — passed on to persistSessionsFromPage (AKBC_CLUB_NZB from the AKBC scrape;
+//  omitted → the club label is matched against tcl_clubs).
 //----------------------------------------------------------------------------------
-async function scrapeRunId(run_id: number, fetchTimeoutMs?: number, toDate?: string): Promise<{ pairs: number; created: number }> {
+async function scrapeRunId(run_id: number, fetchTimeoutMs?: number, toDate?: string, club_nzb?: number): Promise<{ pairs: number; created: number }> {
   let response: Response
   const url = `${NZB_BASE}/results.html?run_id=${run_id}`
   try {
@@ -427,20 +463,22 @@ async function scrapeRunId(run_id: number, fetchTimeoutMs?: number, toDate?: str
     return { pairs: 0, created: 0 }
   }
 
-  const rowsByRunId = parsePage(await response.text())
+  const html = await response.text()
+  await refreshClubsFromPage(html, 'scrapeRunId')
+  const rowsByRunId = parsePage(html)
   const oneSession = new Map<number, ParsedRow[]>([[run_id, rowsByRunId.get(run_id) ?? []]])
-  const { pairs_total, players_created } = await persistSessionsFromPage(oneSession, toDate)
+  const { pairs_total, players_created } = await persistSessionsFromPage(oneSession, toDate, club_nzb)
   return { pairs: pairs_total, created: players_created }
 }
 
 //----------------------------------------------------------------------------------
 //  scrapeRunIds — fetches and writes every run_id in the given set; shared by both
-//  the club and tracked-player scrape steps.
+//  the club and tracked-player scrape steps. `club_nzb` as for scrapeRunId.
 //----------------------------------------------------------------------------------
-async function scrapeRunIds(missingIds: Set<number>, fetchTimeoutMs?: number, toDate?: string): Promise<{ pairs_total: number; players_created: number }> {
+async function scrapeRunIds(missingIds: Set<number>, fetchTimeoutMs?: number, toDate?: string, club_nzb?: number): Promise<{ pairs_total: number; players_created: number }> {
   let pairs_total = 0, players_created = 0
   for (const missingRunId of missingIds) {
-    const { pairs, created } = await scrapeRunId(missingRunId, fetchTimeoutMs, toDate)
+    const { pairs, created } = await scrapeRunId(missingRunId, fetchTimeoutMs, toDate, club_nzb)
     pairs_total      += pairs
     players_created  += created
   }
@@ -450,10 +488,10 @@ async function scrapeRunIds(missingIds: Set<number>, fetchTimeoutMs?: number, to
 //----------------------------------------------------------------------------------
 //  getMaxSessionDate — MAX(se_date) from tse_sessions as an ISO text string, or
 //  null when nothing matches (uncached). `scope` picks the club filter:
-//    'akbc'    → se_club_nzb = BRIDGE_CLUB_ID (the AKBC catch-up / next-day scrape,
+//    'akbc'    → se_club_nzb = AKBC_CLUB_NZB (the AKBC catch-up / next-day scrape,
 //               so a non-AKBC session the tracked scrape pulled in can't skew it)
-//    'tracked' → se_club_nzb IS DISTINCT FROM BRIDGE_CLUB_ID (every non-AKBC session,
-//               NULL-safe — clubs with no cl_nzb still count). No caller yet; kept
+//    'tracked' → se_club_nzb IS DISTINCT FROM AKBC_CLUB_NZB (every non-AKBC session,
+//               NULL-safe — clubs with no cl_club_nzb still count). No caller yet; kept
 //               for a future tracked-day scrape.
 //----------------------------------------------------------------------------------
 async function getMaxSessionDate(scope: 'akbc' | 'tracked'): Promise<string | null> {
@@ -464,7 +502,7 @@ async function getMaxSessionDate(scope: 'akbc' | 'tracked'): Promise<string | nu
     caller: 'pipelineScrape/from-date',
     table: 'tse_sessions',
     query:  `SELECT MAX(se_date)::text AS from_date FROM tse_sessions WHERE ${clubFilter}`,
-    params: [BRIDGE_CLUB_ID],
+    params: [AKBC_CLUB_NZB],
     skipCache: true
   })
   if (!result.ok) {
@@ -537,13 +575,70 @@ export async function getNextScrapeDay(toDate?: string): Promise<string | null> 
 }
 
 //----------------------------------------------------------------------------------
+//  getAkbcDays — one row per calendar day, newest first, from the first day the AKBC
+//  import (1d / 1e) ever searched up to yesterday (UTC, the bookmark's own cap). Feeds
+//  the AKBC days table and the gap bookmark's list of days to skip.
+//  Returns per day:
+//    day         — YYYY-MM-DD
+//    day_of_week — e.g. Mon
+//    sessions    — AKBC sessions stored for that day, whoever stored them
+//    searched    — when the day was last searched (its step 1 "Import AKBC <from>–<to>"
+//                  log row), null when never
+//  A busy day that stopped part-way counts as searched: its sessions log one row each
+//----------------------------------------------------------------------------------
+export type AkbcDay = { day: string; day_of_week: string; sessions: number; searched: string | null }
+
+export async function getAkbcDays(): Promise<AkbcDay[]> {
+  const result = await table_query({
+    caller: 'pipelineScrape/akbc-days',
+    table: 'tse_sessions',
+    query: `WITH imports AS (
+              SELECT SUBSTRING(pip_step_name FROM '^Import AKBC (\\d{4}-\\d{2}-\\d{2})')::date AS import_from,
+                     SUBSTRING(pip_step_name FROM '(\\d{4}-\\d{2}-\\d{2})$')::date AS import_to,
+                     pip_created
+              FROM tpip_pipelinelog
+              WHERE pip_step = 1 AND pip_step_name LIKE 'Import AKBC %'
+            )
+            SELECT day::date::text AS day, TO_CHAR(day, 'Dy') AS day_of_week,
+                   (SELECT COUNT(se_seid)::int FROM tse_sessions WHERE se_date = day::date AND se_club_nzb = $1) AS sessions,
+                   (SELECT MAX(pip_created) FROM imports WHERE day::date BETWEEN import_from AND import_to) AS searched
+            FROM GENERATE_SERIES((SELECT MIN(import_from) FROM imports)::timestamp,
+                                 (NOW() AT TIME ZONE 'UTC')::date - INTERVAL '1 day', INTERVAL '1 day') AS day
+            ORDER BY day DESC`,
+    params: [AKBC_CLUB_NZB],
+    skipCache: true
+  })
+  if (!result.ok) throw new Error('pipelineScrape/getAkbcDays: ' + result.error)
+  const days = result.data as AkbcDay[]
+  return days
+}
+
+//----------------------------------------------------------------------------------
+//  logAkbcDaySearched — the step 1 log row for a day the bookmark searched with nothing
+//  to import (no sessions, or a busy day already fully stored), named like an import's
+//  row so getAkbcDays counts the day as searched
+//  Params:
+//    day — YYYY-MM-DD
+//----------------------------------------------------------------------------------
+export async function logAkbcDaySearched(day: string): Promise<void> {
+  const run_id = await resolvePipRunId(1, false)
+  const batch = await nextPipBatch(run_id, 1)
+  await logPipelineStep({
+    run_id, step: 1, batch, step_name: `Import AKBC ${day}–${day}`,
+    input_table: 'ts2_results', input_recs: 0,
+    output_table: 'tre_results', output_recs: 0,
+    duration_ms: 0
+  })
+}
+
+//----------------------------------------------------------------------------------
 //  scrapeAkbcDay — scrapes exactly one AKBC day in a single fetch of the club/date
 //  search page (which carries the full pair detail), writing ts1_sessions +
 //  ts2_results for every session that day via persistSessionsFromPage. No per-run_id
 //  fetch. Caller is responsible for truncating staging and building.
 //----------------------------------------------------------------------------------
 export async function scrapeAkbcDay(day: string, fetchTimeoutMs?: number): Promise<{ run_ids: number; pairs_total: number; players_created: number }> {
-  const url = `${NZB_BASE}/results.html?mp_filter_club=${BRIDGE_CLUB_ID}&date_start=${day}&date_end=${day}&mp_results=Search`
+  const url = `${NZB_BASE}/results.html?mp_filter_club=${AKBC_CLUB_NZB}&date_start=${day}&date_end=${day}&mp_results=Search`
   await trace('scrapeAkbcDay', `${day} — fetching ${url}`)
   let res: Response
   try {
@@ -559,9 +654,11 @@ export async function scrapeAkbcDay(day: string, fetchTimeoutMs?: number): Promi
     return { run_ids: 0, pairs_total: 0, players_created: 0 }
   }
 
-  const rowsByRunId = parsePage(await res.text())
+  const html = await res.text()
+  await refreshClubsFromPage(html, 'scrapeAkbcDay')
+  const rowsByRunId = parsePage(html)
   await trace('scrapeAkbcDay', `${day} — parsed ${rowsByRunId.size} session(s): run_ids [${[...rowsByRunId.keys()].join(', ')}]`)
-  const { pairs_total, players_created } = await persistSessionsFromPage(rowsByRunId)
+  const { pairs_total, players_created } = await persistSessionsFromPage(rowsByRunId, undefined, AKBC_CLUB_NZB)
   await trace('scrapeAkbcDay', `${day} — done: ${rowsByRunId.size} sessions, ${pairs_total} pairs, ${players_created} new players`)
   return { run_ids: rowsByRunId.size, pairs_total, players_created }
 }
@@ -576,6 +673,8 @@ export async function scrapeAkbcDay(day: string, fetchTimeoutMs?: number): Promi
 //  Returns:
 //    from_date / to_date — earliest / latest session date on the page (null when none)
 //    run_ids             — sessions found on the page
+//    stored              — of those, sessions skipped because they are already stored
+//                          (AKBC day pages only, getStoredRunIds)
 //    pairs_total         — ts2_results rows written
 //    players_created     — new tpl_players rows
 //    message             — why nothing was imported (Cloudflare page / no sessions / row
@@ -587,12 +686,16 @@ export async function scrapeAkbcDay(day: string, fetchTimeoutMs?: number): Promi
 //  onlyRunId (optional param) — the page is one session's own page (/results.html?run_id=N,
 //    from a bookmarklet): only that run_id's rows are written, exactly as scrapeRunId does,
 //    and the row cap check is skipped (a session page isn't a capped search)
+//  group (optional param, default 'akbc') — 'akbc': every session on the page is an AKBC
+//    session (the club search, or a busy-day session page) → s1_club_nzb AKBC_CLUB_NZB;
+//    'tracked': each session's club label is matched against tcl_clubs
+//  The page's club dropdown refreshes tcl_clubs first (refreshClubsFromPage).
 //----------------------------------------------------------------------------------
-export async function importAkbcPage(html: string, onlyRunId?: number): Promise<{ from_date: string | null; to_date: string | null; run_ids: number; pairs_total: number; players_created: number; message: string | null; empty: boolean; capped: boolean }> {
+export async function importAkbcPage(html: string, onlyRunId?: number, group: 'akbc' | 'tracked' = 'akbc'): Promise<{ from_date: string | null; to_date: string | null; run_ids: number; stored: number; pairs_total: number; players_created: number; message: string | null; empty: boolean; capped: boolean }> {
   const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)
   const title = titleMatch ? titleMatch[1].trim() : ''
   if (/just a moment/i.test(title)) {
-    const blocked = { from_date: null, to_date: null, run_ids: 0, pairs_total: 0, players_created: 0, empty: false, capped: false, message: 'This is the Cloudflare "Just a moment..." page, not the results — open the URL in the browser, wait for the results, then save again' }
+    const blocked = { from_date: null, to_date: null, run_ids: 0, stored: 0, pairs_total: 0, players_created: 0, empty: false, capped: false, message: 'This is the Cloudflare "Just a moment..." page, not the results — open the URL in the browser, wait for the results, then save again' }
     await trace('importAkbcPage', blocked.message)
     return blocked
   }
@@ -607,7 +710,12 @@ export async function importAkbcPage(html: string, onlyRunId?: number): Promise<
   const rows = [...rowsByRunId.values()].flat()
   const dates = rows.map(r => r.date).filter((d): d is string => d !== null).sort()
   if (rowsByRunId.size === 0 || dates.length === 0) {
-    const empty = { from_date: null, to_date: null, run_ids: 0, pairs_total: 0, players_created: 0, empty: true, capped: false, message: `No sessions found in the page (title "${title}") — it needs the results table with event links (save as "Webpage, HTML only")` }
+    //
+    //  empty only for a real results page (it has the club dropdown) — any other page
+    //  without sessions is an error, so its day is never taken as "no sessions"
+    //
+    const isResultsPage = parseClubOptions(html).length > 0
+    const empty = { from_date: null, to_date: null, run_ids: 0, stored: 0, pairs_total: 0, players_created: 0, empty: isResultsPage, capped: false, message: `No sessions found in the page (title "${title}") — it needs the results table with event links (save as "Webpage, HTML only")` }
     await trace('importAkbcPage', empty.message)
     return empty
   }
@@ -617,7 +725,7 @@ export async function importAkbcPage(html: string, onlyRunId?: number): Promise<
   //  may have its oldest day cut off, so nothing on it is written
   //
   if (onlyRunId === undefined && rows.length >= NZB_SEARCH_ROW_CAP) {
-    const capped = { from_date: null, to_date: null, run_ids: 0, pairs_total: 0, players_created: 0, empty: false, capped: true, message: `The page has ${rows.length} result rows — nzbridge stops at ${NZB_SEARCH_ROW_CAP}, so its oldest day may be cut off. Nothing imported: use a shorter date range` }
+    const capped = { from_date: null, to_date: null, run_ids: 0, stored: 0, pairs_total: 0, players_created: 0, empty: false, capped: true, message: `The page has ${rows.length} result rows — nzbridge stops at ${NZB_SEARCH_ROW_CAP}, so its oldest day may be cut off. Nothing imported: use a shorter date range` }
     await trace('importAkbcPage', capped.message)
     return capped
   }
@@ -625,9 +733,18 @@ export async function importAkbcPage(html: string, onlyRunId?: number): Promise<
   const from_date = dates[0]
   const to_date = dates[dates.length - 1]
   await trace('importAkbcPage', `${from_date}–${to_date} — parsed ${rowsByRunId.size} session(s): run_ids [${[...rowsByRunId.keys()].join(', ')}]`)
-  const { pairs_total, players_created } = await persistSessionsFromPage(rowsByRunId)
-  await trace('importAkbcPage', `${from_date}–${to_date} — done: ${rowsByRunId.size} sessions, ${pairs_total} pairs, ${players_created} new players`)
-  const result = { from_date, to_date, run_ids: rowsByRunId.size, pairs_total, players_created, message: null, empty: false, capped: false }
+  await refreshClubsFromPage(html, 'importAkbcPage')
+  const club_nzb = group === 'akbc' ? AKBC_CLUB_NZB : undefined
+  //
+  //  An AKBC day page lists every session that day — skip the slow pair-by-pair staging
+  //  writes for those already stored. A single session's page was already checked by its caller
+  //
+  const checkStored = group === 'akbc' && onlyRunId === undefined
+  const storedRunIds = new Set(checkStored ? await getStoredRunIds([...rowsByRunId.keys()]) : [])
+  const newRowsByRunId = new Map([...rowsByRunId].filter(([run_id]) => !storedRunIds.has(run_id)))
+  const { pairs_total, players_created } = await persistSessionsFromPage(newRowsByRunId, undefined, club_nzb)
+  await trace('importAkbcPage', `${from_date}–${to_date} — done: ${rowsByRunId.size} sessions (${storedRunIds.size} already stored), ${pairs_total} pairs, ${players_created} new players`)
+  const result = { from_date, to_date, run_ids: rowsByRunId.size, stored: storedRunIds.size, pairs_total, players_created, message: null, empty: false, capped: false }
   return result
 }
 
@@ -654,7 +771,7 @@ export async function scrapeClubSessions(fromDateOverride?: string, toDateOverri
 
   const allMissingIds = new Set<number>()
   for (const day of datesInRange(from_date, to_date)) {
-    const url = `${NZB_BASE}/results.html?mp_filter_club=${BRIDGE_CLUB_ID}&date_start=${day}&date_end=${day}&mp_results=Search`
+    const url = `${NZB_BASE}/results.html?mp_filter_club=${AKBC_CLUB_NZB}&date_start=${day}&date_end=${day}&mp_results=Search`
     let res: Response
     try {
       res = await fetchWithTimeout(url, fetchTimeoutMs)
@@ -671,7 +788,7 @@ export async function scrapeClubSessions(fromDateOverride?: string, toDateOverri
     missing.forEach(id => allMissingIds.add(id))
   }
 
-  const runIdsResult = await scrapeRunIds(allMissingIds, fetchTimeoutMs, toDateOverride)
+  const runIdsResult = await scrapeRunIds(allMissingIds, fetchTimeoutMs, toDateOverride, AKBC_CLUB_NZB)
 
   await logPipelineStep({
     run_id, step: 1, sub_step: 'a', step_name: 'Scrape AKBC',
@@ -711,7 +828,7 @@ export async function scrapeTrackedPlayerSessions(fetchTimeoutMs?: number, batch
   for (let i = 0; i < flagged.length; i++) {
     const player = flagged[i]
     const tPlayer = Date.now()
-    const url = `${NZB_BASE}/online-points.html?mpsr=1&mp_user=${player.pl_nzb}`
+    const url = `${NZB_BASE}/online-points.html?mpsr=1&mp_user=${player.pl_player_nzb}`
     let res: Response
     try {
       res = await fetchWithTimeout(url, fetchTimeoutMs)
@@ -754,17 +871,17 @@ export async function scrapeTrackedPlayerSessions(fetchTimeoutMs?: number, batch
 //  scrapeTrackedPlayerSessions and the tracked bookmarklet's /api/build/tracked-players.
 //  Params:
 //    batch — optional 1-indexed TRACKED_SCRAPE_BATCH_SIZE slice (cron path); omitted = all
-//  Returns: pl_plid, pl_name, pl_nzb per tracked player with an NZB number
+//  Returns: pl_plid, pl_name, pl_player_nzb per tracked player with an NZB number
 //----------------------------------------------------------------------------------
-export async function getTrackedPlayers(batch?: number): Promise<{ pl_plid: number; pl_name: string; pl_nzb: number }[]> {
+export async function getTrackedPlayers(batch?: number): Promise<{ pl_plid: number; pl_name: string; pl_player_nzb: number }[]> {
   const sliceClause = batch != null
     ? ` LIMIT ${TRACKED_SCRAPE_BATCH_SIZE} OFFSET ${(batch - 1) * TRACKED_SCRAPE_BATCH_SIZE}`
     : ''
   const flaggedResult = await table_query({
     caller: 'pipelineScrape/flagged',
     table: 'tpl_players',
-    query:  `SELECT pl_plid, pl_name, pl_nzb
-               FROM tpl_players WHERE pl_tracked = TRUE AND pl_nzb > 0 ORDER BY pl_name ASC${sliceClause}`,
+    query:  `SELECT pl_plid, pl_name, pl_player_nzb
+               FROM tpl_players WHERE pl_tracked = TRUE AND pl_player_nzb > 0 ORDER BY pl_name ASC${sliceClause}`,
     params: [],
     skipCache: true
   })
@@ -772,7 +889,7 @@ export async function getTrackedPlayers(batch?: number): Promise<{ pl_plid: numb
     write_logging({ lg_functionname: 'getTrackedPlayers', lg_caller: 'pipelineScrape/flagged', lg_msg: 'Failed to read tracked players: ' + flaggedResult.error, lg_severity: 'E' })
     throw new Error('getTrackedPlayers: failed to read tracked players: ' + flaggedResult.error)
   }
-  const players = flaggedResult.data as { pl_plid: number; pl_name: string; pl_nzb: number }[]
+  const players = flaggedResult.data as { pl_plid: number; pl_name: string; pl_player_nzb: number }[]
   return players
 }
 

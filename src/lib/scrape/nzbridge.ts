@@ -23,17 +23,17 @@ async function fetchNzBridgePage(searchTerm: string): Promise<string | null> {
 //  number (mp_filter_number); logs a warning on no data, an error on failure,
 //  and returns null in both cases
 //----------------------------------------------------------------------------------
-export async function lookupPlayerByNumber(nzb: number): Promise<ParsedPlayer | null> {
+export async function lookupPlayerByNumber(player_nzb: number): Promise<ParsedPlayer | null> {
   try {
-    const url = `${NZBRIDGE_BASE}/online-points.html?mp_filter_name=&mp_filter_number=${nzb}&mp_search=Search`
+    const url = `${NZBRIDGE_BASE}/online-points.html?mp_filter_name=&mp_filter_number=${player_nzb}&mp_search=Search`
     const html = await fetchHtml(url, 'nzbridge')
     const result = parsePlayerTable(html)
     if (!result) {
-      await write_logging({ lg_functionname: 'lookupPlayerByNumber', lg_caller: 'nzbridge', lg_msg: `No data returned for NZ# ${nzb}`, lg_severity: 'W' })
+      await write_logging({ lg_functionname: 'lookupPlayerByNumber', lg_caller: 'nzbridge', lg_msg: `No data returned for NZ# ${player_nzb}`, lg_severity: 'W' })
     }
     return result
   } catch (err) {
-    await write_logging({ lg_functionname: 'lookupPlayerByNumber', lg_caller: 'nzbridge', lg_msg: `Error for NZ# ${nzb}: ${String(err)}`, lg_severity: 'E' })
+    await write_logging({ lg_functionname: 'lookupPlayerByNumber', lg_caller: 'nzbridge', lg_msg: `Error for NZ# ${player_nzb}: ${String(err)}`, lg_severity: 'E' })
     return null
   }
 }
@@ -83,12 +83,12 @@ export async function lookupPlayer(name: string): Promise<ParsedPlayer | null> {
 //  fetchPlayerResultsHistory — fetches and parses a player's full results-history
 //  page (?mpsr=1&mp_user=NNN); logs and returns [] on error
 //----------------------------------------------------------------------------------
-export async function fetchPlayerResultsHistory(nzb: number): Promise<ParsedPlayerResult[]> {
+export async function fetchPlayerResultsHistory(player_nzb: number): Promise<ParsedPlayerResult[]> {
   try {
-    const url = `${NZBRIDGE_BASE}/online-points.html?mpsr=1&mp_user=${nzb}`
+    const url = `${NZBRIDGE_BASE}/online-points.html?mpsr=1&mp_user=${player_nzb}`
     return parsePlayerResultsHistory(await fetchHtml(url, 'nzbridge'))
   } catch (err) {
-    await write_logging({ lg_functionname: 'fetchPlayerResultsHistory', lg_caller: 'nzbridge', lg_msg: `Error for NZ# ${nzb}: ${String(err)}`, lg_severity: 'E' })
+    await write_logging({ lg_functionname: 'fetchPlayerResultsHistory', lg_caller: 'nzbridge', lg_msg: `Error for NZ# ${player_nzb}: ${String(err)}`, lg_severity: 'E' })
     return []
   }
 }
@@ -109,7 +109,7 @@ export async function fetchNzSessionPage(runId: number): Promise<ParsedSessionPa
 
 //----------------------------------------------------------------------------------
 //  lookupPlayerCandidates — like lookupPlayer but returns every non-archive match
-//  across all three search passes, deduplicated by nzb: [] = not found, length 1
+//  across all three search passes, deduplicated by player_nzb: [] = not found, length 1
 //  = unambiguous (safe to auto-assign), length > 1 = ambiguous (manual review)
 //----------------------------------------------------------------------------------
 export async function lookupPlayerCandidates(name: string): Promise<ParsedPlayer[]> {
@@ -118,12 +118,12 @@ export async function lookupPlayerCandidates(name: string): Promise<ParsedPlayer
     const results: ParsedPlayer[] = []
 
     //----------------------------------------------------------------------------------------------
-    //  addAll — pushes each candidate whose nzb hasn't been seen yet into results
+    //  addAll — pushes each candidate whose player_nzb hasn't been seen yet into results
     //----------------------------------------------------------------------------------------------
     function addAll(candidates: ParsedPlayer[]) {
       for (const c of candidates) {
-        if (!seen.has(c.nzb)) {
-          seen.add(c.nzb)
+        if (!seen.has(c.player_nzb)) {
+          seen.add(c.player_nzb)
           results.push(c)
         }
       }

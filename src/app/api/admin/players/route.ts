@@ -5,11 +5,18 @@
 //    totals and MP average, plus the page/row totals for the same filter set.
 //
 //    Parameters:
-//      request — query string: page, itemsPerPage, name, nzb, ranks, grades, clubs,
-//                rating_min, a_points_min, sessions_min, tracked, excludeNzb0
+//      request — query string: page, itemsPerPage, name, player_nzb, ranks, grades, club_nzb
+//                (comma-separated club numbers), rating_min, a_points_min, sessions_min,
+//                tracked, excludeNzb0, plids (comma-separated pl_plids, only those players)
 //
 //    Returns:
-//      JSON { rows, totalPages, totalCount }; 500 { error } on failure
+//      JSON { rows, totalPages, totalCount } — each row carries pl_club_nzb and the club
+//      name cl_club (1:1 join to tcl_clubs); 500 { error } on failure
+//
+//  3) CHANGE HISTORY
+//    2026-12-12 — club by number: pl_club_nzb + cl_club (joined), ?club_nzb= filter (was
+//                 ?clubs= names); ?nzb= renamed ?player_nzb=
+//    2026-12-13 — ?plids= filter added, for the home page's My players
 //==============================================================================================
 
 import { NextRequest, NextResponse } from 'next/server'
@@ -28,10 +35,11 @@ export async function GET(request: NextRequest) {
 
   const fromJoin = `
     FROM tpl_players
+    LEFT JOIN tcl_clubs ON cl_club_nzb = pl_club_nzb
     LEFT JOIN (
       SELECT a1_plid,
              SUM(a1_sessions) AS a1_sessions,
-             MAX(a1_avg) FILTER (WHERE a1_scoring = 'MP') AS a1_avg_pct
+             MAX(a1_score_avg) FILTER (WHERE a1_score_type = 'MP') AS a1_avg_pct
       FROM ta1_player_stats
       WHERE a1_group = 'all'
       GROUP BY a1_plid
@@ -45,11 +53,11 @@ export async function GET(request: NextRequest) {
         caller: 'admin/players',
         table: 'tpl_players',
         query: `
-          SELECT pl_plid, pl_name, pl_club, pl_grade, pl_rank,
+          SELECT pl_plid, pl_name, pl_club_nzb, cl_club, pl_grade, pl_rank,
                  pl_a_points, pl_rating,
                  COALESCE(s.a1_sessions, 0) AS a1_sessions,
                  COALESCE(s.a1_avg_pct, 0)  AS a1_avg_pct,
-                 pl_tracked, pl_nzb
+                 pl_tracked, pl_player_nzb
           ${fromJoin}
           ORDER BY pl_name ASC
           LIMIT ${itemsPerPage} OFFSET ${offset}
@@ -81,21 +89,22 @@ export async function GET(request: NextRequest) {
 //----------------------------------------------------------------------------------
 function buildWhere(searchParams: URLSearchParams): { where: string; params: (string | number | boolean)[] } {
   const name       = searchParams.get('name')?.trim()  ?? ''
-  const nzb        = searchParams.get('nzb')?.trim()   ?? ''
+  const player_nzb = searchParams.get('player_nzb')?.trim() ?? ''
   const ranks      = searchParams.get('ranks')?.split(',').filter(Boolean)  ?? []
   const grades     = searchParams.get('grades')?.split(',').filter(Boolean) ?? []
-  const clubs      = searchParams.get('clubs')?.split(',').filter(Boolean)  ?? []
+  const club_nzb   = (searchParams.get('club_nzb')?.split(',') ?? []).map(Number).filter(Number.isInteger)
   const ratingMin  = searchParams.get('rating_min')
   const aMin       = searchParams.get('a_points_min')
   const sessMin    = searchParams.get('sessions_min')
   const tracked    = searchParams.get('tracked') === 'true'
   const excludeNzb0 = searchParams.get('excludeNzb0') !== 'false'
+  const plids      = (searchParams.get('plids')?.split(',') ?? []).filter(Boolean).map(Number).filter(Number.isInteger)
 
   const conditions: string[] = []
   const params: (string | number | boolean)[] = []
 
   if (name) { params.push(`%${name}%`); conditions.push(`pl_name ILIKE $${params.length}`) }
-  if (nzb)  { params.push(`%${nzb}%`);  conditions.push(`pl_nzb::text ILIKE $${params.length}`) }
+  if (player_nzb) { params.push(`%${player_nzb}%`); conditions.push(`pl_player_nzb::text ILIKE $${params.length}`) }
   if (ranks.length > 0) {
     // Matches the normalization in populateRanks()/normalizeRank() — pl_rank itself may still
     // hold raw 'n/a'/'unknown'/'' values that the "No Rank" lookup option represents
@@ -109,15 +118,19 @@ function buildWhere(searchParams: URLSearchParams): { where: string; params: (st
     const placeholders = grades.map(g => { params.push(g); return `$${params.length}` }).join(', ')
     conditions.push(`pl_grade IN (${placeholders})`)
   }
-  if (clubs.length > 0) {
-    const placeholders = clubs.map(c => { params.push(c); return `$${params.length}` }).join(', ')
-    conditions.push(`pl_club IN (${placeholders})`)
+  if (club_nzb.length > 0) {
+    const placeholders = club_nzb.map(c => { params.push(c); return `$${params.length}` }).join(', ')
+    conditions.push(`pl_club_nzb IN (${placeholders})`)
+  }
+  if (plids.length > 0) {
+    const placeholders = plids.map(p => { params.push(p); return `$${params.length}` }).join(', ')
+    conditions.push(`pl_plid IN (${placeholders})`)
   }
   if (ratingMin) { params.push(parseFloat(ratingMin)); conditions.push(`pl_rating >= $${params.length}`) }
   if (aMin)      { params.push(parseFloat(aMin));      conditions.push(`pl_a_points >= $${params.length}`) }
   if (sessMin)   { params.push(parseFloat(sessMin));   conditions.push(`COALESCE(s.a1_sessions, 0) >= $${params.length}`) }
   if (tracked)   conditions.push(`pl_tracked = true`)
-  if (excludeNzb0) conditions.push(`pl_nzb > 0`)
+  if (excludeNzb0) conditions.push(`pl_player_nzb > 0`)
 
   const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : ''
   return { where, params }

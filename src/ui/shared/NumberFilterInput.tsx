@@ -3,7 +3,7 @@
 //==============================================================================================
 //  1) DESCRIPTION
 //    NumberFilterInput — a compact table-header filter box for a numeric ID/number column
-//    (substring match, e.g. pl_nzb, pa_paid). Reused wherever a table needs the same "type
+//    (substring match, e.g. pl_player_nzb, pa_paid). Reused wherever a table needs the same "type
 //    digits, filter by substring" box rather than hand-rolling its own MyInput.
 //
 //    Parameters:

@@ -6,7 +6,7 @@
 //    (flagging "Final"/summary sessions via s1_is_summary).
 //
 //    Parameters:
-//      request — JSON body { date_from, date_end, club_id? (default BRIDGE_CLUB_ID) }
+//      request — JSON body { date_from, date_end, club_id? (default AKBC_CLUB_NZB) }
 //
 //    Returns:
 //      a text/event-stream Response; per-day { found, missing } frames then a final
@@ -16,7 +16,7 @@
 import { NextRequest } from 'next/server'
 import { table_query } from 'rs7-shared/table_query'
 import { extractRunIds } from '@/src/lib/scrapeUtils'
-import { BRIDGE_CLUB_ID } from '@/src/lib/constants'
+import { AKBC_CLUB_NZB } from '@/src/lib/constants'
 
 const NZB_BASE = 'https://www.nzbridge.co.nz'
 
@@ -26,7 +26,7 @@ export async function POST(request: NextRequest) {
     return new Response(JSON.stringify({ error: 'Invalid JSON body' }), { status: 400 })
   }
 
-  const { date_from, date_end, club_id = BRIDGE_CLUB_ID } = body
+  const { date_from, date_end, club_id = AKBC_CLUB_NZB } = body
   if (!date_from || !date_end) {
     return new Response(JSON.stringify({ error: 'date_from and date_end are required' }), { status: 400 })
   }

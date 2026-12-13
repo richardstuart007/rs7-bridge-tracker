@@ -3,25 +3,10 @@
 import { table_query } from 'rs7-shared/table_query'
 import { write_logging } from 'rs7-shared/write_logging'
 import { logPipelineStep, resolvePipRunId } from '@/src/lib/actions/pipelineLog'
-import { MP_PERCENTAGE_MIN, MP_PERCENTAGE_MAX, VP_SCORE_HARD_CAP, UNKNOWN_SCORE_TYPE, XIMP_SCORE_HARD_CAP, NZB_CLUB_NAME_ALIASES } from '@/src/lib/constants'
+import { MP_PERCENTAGE_MIN, MP_PERCENTAGE_MAX, VP_SCORE_HARD_CAP, UNKNOWN_SCORE_TYPE, XIMP_SCORE_HARD_CAP, NO_CLUB_NZB } from '@/src/lib/constants'
 
 export type BuildSessionsResult = { inserted: number; skipped: number; total: number }
 export type BuildResultsResult  = { inserted: number }
-
-//----------------------------------------------------------------------------------
-//  clubNameCaseSql — the SQL CASE that maps a club-name column through
-//  NZB_CLUB_NAME_ALIASES (names are SQL-quoted, ' doubled); any other name is kept
-//  Params:
-//    column — the column to map, e.g. 's1_club'
-//  Returns: `CASE <column> WHEN '<from>' THEN '<to>' ... ELSE <column> END`
-//----------------------------------------------------------------------------------
-function clubNameCaseSql(column: string): string {
-  const whens = Object.entries(NZB_CLUB_NAME_ALIASES)
-    .map(([from, to]) => `WHEN '${from.replace(/'/g, "''")}' THEN '${to.replace(/'/g, "''")}'`)
-    .join(' ')
-  const caseSql = `CASE ${column} ${whens} ELSE ${column} END`
-  return caseSql
-}
 
 //----------------------------------------------------------------------------------
 //  buildSessionsFromStaging — ts1_sessions → tse_sessions (skip existing). Optional
@@ -32,13 +17,12 @@ function clubNameCaseSql(column: string): string {
 //  top-level pipeline step this run belongs to — step 1 (AKBC) or step 2 (Tracked
 //  Players) — since this one function logs for both batches. `skipLog` suppresses the
 //  tpip_pipelinelog row — the per-day / per-batch cron jobs log one combined row for
-//  the whole job instead, so this build shouldn't add its own. se_club_nzb is resolved
-//  per row by an EXACT match of the session's club name — after NZB_CLUB_NAME_ALIASES
-//  (2026-12-12: was a single 'Auckland' CASE) — against tcl_clubs.cl_club (the
-//  scrape already trims the name; the parser also collapses internal whitespace). A newly
-//  built session whose club has no tcl_clubs row keeps se_club_nzb NULL and gets a 'W'
-//  log line naming the club — an exact-match miss means an nzbridge label change or a new
-//  club, to be fixed by adding the tcl_clubs row (rare, manual SQL).
+//  the whole job instead, so this build shouldn't add its own. se_club_nzb is copied
+//  from s1_club_nzb (set at import: AKBC_CLUB_NZB for the AKBC search, else the club
+//  label matched against tcl_clubs). A newly built session left at NO_CLUB_NZB although
+//  its page showed a club label gets one 'W' log line per label. Fix-up: an already-built
+//  session stored as NO_CLUB_NZB takes ts1's club number when a later import knows it
+//  (e.g. the AKBC search sees a session the tracked import stored with no club).
 //----------------------------------------------------------------------------------
 export async function buildSessionsFromStaging(forceNewRun = false, fromDate?: string, toDate?: string, group: 'akbc' | 'tracked' = 'akbc', skipLog = false): Promise<BuildSessionsResult> {
   const t0 = Date.now()
@@ -50,16 +34,9 @@ export async function buildSessionsFromStaging(forceNewRun = false, fromDate?: s
   const insertResult = await table_query({
     caller: 'buildSteps/sessions/insert',
     table: 'tse_sessions',
-    query: `WITH src AS (
-              SELECT s1_run_id, s1_date, s1_score_type, s1_event_name,
-                     s1_tournament, s1_event_type, s1_is_summary,
-                     ${clubNameCaseSql('s1_club')} AS club_name
-              FROM ts1_sessions
-              WHERE s1_date IS NOT NULL${dateFilter}
-            )
-            INSERT INTO tse_sessions
-              (se_run_id, se_date, se_day_of_week, se_scoring, se_name,
-               se_club, se_tournament, se_event_type, se_is_summary, se_club_nzb)
+    query: `INSERT INTO tse_sessions
+              (se_run_id, se_date, se_day_of_week, se_score_type, se_event_name,
+               se_tournament, se_event_type, se_is_summary, se_club_nzb)
             SELECT
               s1_run_id, s1_date, TO_CHAR(s1_date, 'FMDay'),
               CASE WHEN s1_score_type = 'VP' THEN 'VP'
@@ -67,13 +44,12 @@ export async function buildSessionsFromStaging(forceNewRun = false, fromDate?: s
                    WHEN s1_score_type = '${UNKNOWN_SCORE_TYPE}' THEN '${UNKNOWN_SCORE_TYPE}'
                    ELSE 'MP' END,
               s1_event_name,
-              club_name,
-              s1_tournament, s1_event_type, s1_is_summary,
-              (SELECT c.cl_nzb FROM tcl_clubs c WHERE c.cl_club = src.club_name)
-            FROM src
+              s1_tournament, s1_event_type, s1_is_summary, s1_club_nzb
+            FROM ts1_sessions
+            WHERE s1_date IS NOT NULL${dateFilter}
             ORDER BY s1_date, s1_run_id
             ON CONFLICT (se_run_id) DO NOTHING
-            RETURNING se_seid, se_club, se_club_nzb`,
+            RETURNING se_seid, se_run_id, se_club_nzb`,
     params: dateParams,
     isupdate: true
   })
@@ -81,21 +57,50 @@ export async function buildSessionsFromStaging(forceNewRun = false, fromDate?: s
     write_logging({ lg_functionname: 'buildSessionsFromStaging', lg_caller: group, lg_msg: 'Failed to insert tse_sessions from staging: ' + insertResult.error, lg_severity: 'E' })
     return { inserted: 0, skipped: 0, total: 0 }
   }
-  const result = insertResult.data as { se_seid: number; se_club: string; se_club_nzb: number | null }[]
+  const result = insertResult.data as { se_seid: number; se_run_id: number; se_club_nzb: number }[]
 
   //
-  //  Any just-built session whose club name didn't resolve to a tcl_clubs.cl_nzb — log
-  //  one 'W' per distinct club so an nzbridge label change / new club is visible rather
-  //  than silently sitting at se_club_nzb NULL. Fixed by adding the tcl_clubs row.
+  //  Fix-up: a session already built with no club (NO_CLUB_NZB) whose ts1 row now carries a
+  //  club number — e.g. the AKBC search re-saw a session the tracked import could not match
   //
-  const unmatchedClubs = [...new Set(result.filter(r => r.se_club_nzb === null && r.se_club !== '').map(r => r.se_club))]
-  for (const club of unmatchedClubs) {
-    await write_logging({
-      lg_functionname: 'buildSessionsFromStaging',
-      lg_caller: group,
-      lg_msg: `se_club_nzb left NULL — club not in tcl_clubs (exact match): "${club}"`,
-      lg_severity: 'W'
+  const fixupResult = await table_query({
+    caller: 'buildSteps/sessions/club-fixup',
+    table: 'tse_sessions',
+    query: `UPDATE tse_sessions SET se_club_nzb = s1_club_nzb
+            FROM ts1_sessions
+            WHERE se_run_id = s1_run_id
+              AND se_club_nzb = ${NO_CLUB_NZB}
+              AND s1_club_nzb <> ${NO_CLUB_NZB}
+              AND s1_date IS NOT NULL${dateFilter}`,
+    params: dateParams,
+    isupdate: true
+  })
+  if (!fixupResult.ok) {
+    write_logging({ lg_functionname: 'buildSessionsFromStaging', lg_caller: group, lg_msg: 'Failed to fix up tse_sessions stored with no club: ' + fixupResult.error, lg_severity: 'E' })
+  }
+
+  //
+  //  A just-built session left at NO_CLUB_NZB although its page showed a club label — one 'W'
+  //  per distinct label, so a label that matches no tcl_clubs name is visible
+  //
+  const noClubRunIds = result.filter(r => r.se_club_nzb === NO_CLUB_NZB).map(r => r.se_run_id)
+  if (noClubRunIds.length > 0) {
+    const labelsResult = await table_query({
+      caller: 'buildSteps/sessions/no-club-labels',
+      table: 'ts1_sessions',
+      query: `SELECT DISTINCT s1_club FROM ts1_sessions WHERE s1_run_id = ANY($1) AND s1_club <> ''`,
+      params: [noClubRunIds] as unknown as (string | number | boolean | null)[],
+      skipCache: true
     })
+    const labels = labelsResult.ok ? (labelsResult.data as { s1_club: string }[]) : []
+    for (const { s1_club } of labels) {
+      await write_logging({
+        lg_functionname: 'buildSessionsFromStaging',
+        lg_caller: group,
+        lg_msg: `se_club_nzb set to No club (${NO_CLUB_NZB}) — label matches no tcl_clubs name: "${s1_club}"`,
+        lg_severity: 'W'
+      })
+    }
   }
 
   const totalResult = await table_query({
@@ -158,7 +163,7 @@ export async function buildResultsFromStaging(forceNewRun = false, fromDate?: st
   const insertResult = await table_query({
     caller: 'buildSteps/results/insert',
     table: 'tre_results',
-    query: `INSERT INTO tre_results (re_seid, re_paid, re_score)
+    query: `INSERT INTO tre_results (re_seid, re_paid, re_score_value)
             SELECT DISTINCT ON (se_seid, pa_paid) se_seid, pa_paid,
               CASE WHEN s1_score_type = 'VP'
                 THEN LEAST(${VP_SCORE_HARD_CAP}.0, s2_score_value)

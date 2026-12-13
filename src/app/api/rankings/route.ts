@@ -6,15 +6,21 @@
 //    a1/a2_group_total.
 //
 //    Parameters:
-//      request — query string: playersMin, partnersMin, scoring, group; player filters
-//                name/nzb/grades/clubs/tracked; partnership filters
-//                name1/name2/nzb1/nzb2/paid/partnerTracked; and per-tab pagination
+//      request — query string: playersMin, partnersMin, score_type, group; player filters
+//                name/player_nzb/grades/club_nzb (comma-separated club numbers)/tracked;
+//                partnership filters name1/name2/player_nzb1/player_nzb2/paid/partnerTracked;
+//                and per-tab pagination
 //                players*/partners* (Page / ItemsPerPage / TopN)
 //
 //    Returns:
 //      JSON { players, playersTotalPages, playersTotalCount, playersGroupTotal,
 //             partnerships, partnersTotalPages, partnersTotalCount, partnersGroupTotal };
 //      500 { error } on failure
+//
+//  3) CHANGE HISTORY
+//    2026-12-12 — data dictionary names: ?scoring= → ?score_type=, ?nzb= → ?player_nzb=,
+//                 ?nzb1/2= → ?player_nzb1/2=, ?clubs= (names) → ?club_nzb= (numbers);
+//                 players rows carry pl_club_nzb + cl_club, partnership rows pl_player_nzb1/2
 //==============================================================================================
 
 import { NextRequest, NextResponse } from 'next/server'
@@ -26,48 +32,48 @@ export async function GET(request: NextRequest) {
   const { searchParams } = request.nextUrl
   const playersMin = parseInt(searchParams.get('playersMin') ?? '5', 10)
   const partnersMin = parseInt(searchParams.get('partnersMin') ?? '5', 10)
-  const scoringParam = searchParams.get('scoring') ?? 'MP'
-  const scoring = (SCORING_TYPES as readonly string[]).includes(scoringParam) ? scoringParam : 'MP'
+  const scoreTypeParam = searchParams.get('score_type') ?? 'MP'
+  const score_type = (SCORING_TYPES as readonly string[]).includes(scoreTypeParam) ? scoreTypeParam : 'MP'
   const group = searchParams.get('group') ?? 'C'
 
   const name = searchParams.get('name')?.trim() ?? ''
-  const nzb     = searchParams.get('nzb')?.trim() ?? ''
+  const player_nzb = searchParams.get('player_nzb')?.trim() ?? ''
   const grades  = searchParams.get('grades')?.split(',').filter(Boolean) ?? []
-  const clubs   = searchParams.get('clubs')?.split(',').filter(Boolean)  ?? []
+  const club_nzb = (searchParams.get('club_nzb')?.split(',') ?? []).map(Number).filter(Number.isInteger)
   const tracked = searchParams.get('tracked') === 'true'
 
   const name1 = searchParams.get('name1')?.trim() ?? ''
   const name2 = searchParams.get('name2')?.trim() ?? ''
-  const nzb1  = searchParams.get('nzb1')?.trim()  ?? ''
-  const nzb2  = searchParams.get('nzb2')?.trim()  ?? ''
+  const player_nzb1 = searchParams.get('player_nzb1')?.trim() ?? ''
+  const player_nzb2 = searchParams.get('player_nzb2')?.trim() ?? ''
   const paid            = searchParams.get('paid')?.trim() ?? ''
   const partnerTracked = searchParams.get('partnerTracked') === 'true'
 
   try {
     const playersConditions: string[] = ['a1_sessions >= $1']
-    const playersParams: (string | number)[] = [playersMin, group, scoring]
+    const playersParams: (string | number)[] = [playersMin, group, score_type]
     if (name) {
       playersParams.push(`%${name}%`)
       playersConditions.push(`pl_name ILIKE $${playersParams.length}`)
     }
-    if (nzb) {
-      playersParams.push(`%${nzb}%`)
-      playersConditions.push(`pl_nzb::text ILIKE $${playersParams.length}`)
+    if (player_nzb) {
+      playersParams.push(`%${player_nzb}%`)
+      playersConditions.push(`pl_player_nzb::text ILIKE $${playersParams.length}`)
     }
     if (grades.length > 0) {
       const placeholders = grades.map(g => { playersParams.push(g); return `$${playersParams.length}` }).join(', ')
       playersConditions.push(`pl_grade IN (${placeholders})`)
     }
-    if (clubs.length > 0) {
-      const placeholders = clubs.map(c => { playersParams.push(c); return `$${playersParams.length}` }).join(', ')
-      playersConditions.push(`pl_club IN (${placeholders})`)
+    if (club_nzb.length > 0) {
+      const placeholders = club_nzb.map(c => { playersParams.push(c); return `$${playersParams.length}` }).join(', ')
+      playersConditions.push(`pl_club_nzb IN (${placeholders})`)
     }
     if (tracked) playersConditions.push(`pl_tracked = true`)
     const playersWhere = playersConditions.join(' AND ')
     const { limit: playersLimit, offset: playersOffset } = pageParams(searchParams, 'players')
 
     const partnersConditions: string[] = ['a2_sessions >= $1']
-    const partnersParams: (string | number)[] = [partnersMin, group, scoring]
+    const partnersParams: (string | number)[] = [partnersMin, group, score_type]
     if (name1) {
       partnersParams.push(`%${name1}%`)
       partnersConditions.push(`pl_name1 ILIKE $${partnersParams.length}`)
@@ -76,13 +82,13 @@ export async function GET(request: NextRequest) {
       partnersParams.push(`%${name2}%`)
       partnersConditions.push(`pl_name2 ILIKE $${partnersParams.length}`)
     }
-    if (nzb1) {
-      partnersParams.push(`%${nzb1}%`)
-      partnersConditions.push(`pl_nzb1::text ILIKE $${partnersParams.length}`)
+    if (player_nzb1) {
+      partnersParams.push(`%${player_nzb1}%`)
+      partnersConditions.push(`pl_player_nzb1::text ILIKE $${partnersParams.length}`)
     }
-    if (nzb2) {
-      partnersParams.push(`%${nzb2}%`)
-      partnersConditions.push(`pl_nzb2::text ILIKE $${partnersParams.length}`)
+    if (player_nzb2) {
+      partnersParams.push(`%${player_nzb2}%`)
+      partnersConditions.push(`pl_player_nzb2::text ILIKE $${partnersParams.length}`)
     }
     if (paid) {
       partnersParams.push(`%${paid}%`)
@@ -94,7 +100,8 @@ export async function GET(request: NextRequest) {
 
     const playersFrom = `
       FROM tpl_players
-      JOIN ta1_player_stats ON a1_plid = pl_plid AND a1_group = $2 AND a1_scoring = $3
+      LEFT JOIN tcl_clubs ON cl_club_nzb = pl_club_nzb
+      JOIN ta1_player_stats ON a1_plid = pl_plid AND a1_group = $2 AND a1_score_type = $3
       WHERE ${playersWhere}
     `
     //
@@ -108,18 +115,18 @@ export async function GET(request: NextRequest) {
         SELECT
           pa_paid,
           a2_sessions,
-          a2_avg,
+          a2_score_avg,
           a2_avg_rank,
           CASE WHEN p1.pl_name <= p2.pl_name THEN p1.pl_plid ELSE p2.pl_plid END AS pl_plid1,
           CASE WHEN p1.pl_name <= p2.pl_name THEN p1.pl_name ELSE p2.pl_name END AS pl_name1,
           CASE WHEN p1.pl_name <= p2.pl_name THEN p1.pl_tracked ELSE p2.pl_tracked END AS pl_tracked1,
-          CASE WHEN p1.pl_name <= p2.pl_name THEN p1.pl_nzb ELSE p2.pl_nzb END AS pl_nzb1,
+          CASE WHEN p1.pl_name <= p2.pl_name THEN p1.pl_player_nzb ELSE p2.pl_player_nzb END AS pl_player_nzb1,
           CASE WHEN p1.pl_name <= p2.pl_name THEN p2.pl_plid ELSE p1.pl_plid END AS pl_plid2,
           CASE WHEN p1.pl_name <= p2.pl_name THEN p2.pl_name ELSE p1.pl_name END AS pl_name2,
           CASE WHEN p1.pl_name <= p2.pl_name THEN p2.pl_tracked ELSE p1.pl_tracked END AS pl_tracked2,
-          CASE WHEN p1.pl_name <= p2.pl_name THEN p2.pl_nzb ELSE p1.pl_nzb END AS pl_nzb2
+          CASE WHEN p1.pl_name <= p2.pl_name THEN p2.pl_player_nzb ELSE p1.pl_player_nzb END AS pl_player_nzb2
         FROM tpa_partners
-        JOIN ta2_partner_stats ON a2_paid = pa_paid AND a2_group = $2 AND a2_scoring = $3
+        JOIN ta2_partner_stats ON a2_paid = pa_paid AND a2_group = $2 AND a2_score_type = $3
         JOIN tpl_players p1 ON p1.pl_plid = pa_plid1
         JOIN tpl_players p2 ON p2.pl_plid = pa_plid2
       ) t
@@ -134,15 +141,16 @@ export async function GET(request: NextRequest) {
           SELECT
             pl_plid,
             pl_name,
-            pl_nzb,
-            a1_avg,
+            pl_player_nzb,
+            a1_score_avg,
             a1_sessions,
             a1_avg_rank,
             pl_grade,
-            pl_club,
+            pl_club_nzb,
+            cl_club,
             pl_tracked
           ${playersFrom}
-          ORDER BY a1_avg DESC
+          ORDER BY a1_score_avg DESC
           LIMIT ${playersLimit} OFFSET ${playersOffset}
         `,
         params: playersParams,
@@ -162,18 +170,18 @@ export async function GET(request: NextRequest) {
           SELECT
             pa_paid,
             a2_sessions,
-            a2_avg,
+            a2_score_avg,
             a2_avg_rank,
             pl_plid1,
             pl_name1,
             pl_tracked1,
-            pl_nzb1,
+            pl_player_nzb1,
             pl_plid2,
             pl_name2,
             pl_tracked2,
-            pl_nzb2
+            pl_player_nzb2
           ${partnersFrom}
-          ORDER BY a2_avg DESC
+          ORDER BY a2_score_avg DESC
           LIMIT ${partnersLimit} OFFSET ${partnersOffset}
         `,
         params: partnersParams,
@@ -189,15 +197,15 @@ export async function GET(request: NextRequest) {
       table_query({
         caller: 'rankings players/groupTotal',
         table: 'ta1_player_stats',
-        query: `SELECT a1_group_total FROM ta1_player_stats WHERE a1_group = $1 AND a1_scoring = $2 AND a1_group_total IS NOT NULL LIMIT 1`,
-        params: [group, scoring],
+        query: `SELECT a1_group_total FROM ta1_player_stats WHERE a1_group = $1 AND a1_score_type = $2 AND a1_group_total IS NOT NULL LIMIT 1`,
+        params: [group, score_type],
         skipCache: true
       }),
       table_query({
         caller: 'rankings partnerships/groupTotal',
         table: 'ta2_partner_stats',
-        query: `SELECT a2_group_total FROM ta2_partner_stats WHERE a2_group = $1 AND a2_scoring = $2 AND a2_group_total IS NOT NULL LIMIT 1`,
-        params: [group, scoring],
+        query: `SELECT a2_group_total FROM ta2_partner_stats WHERE a2_group = $1 AND a2_score_type = $2 AND a2_group_total IS NOT NULL LIMIT 1`,
+        params: [group, score_type],
         skipCache: true
       })
     ])

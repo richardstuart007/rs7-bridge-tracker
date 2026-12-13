@@ -118,10 +118,10 @@ export async function POST(request: NextRequest) {
       caller: 'players/merge/transfer-nzb',
       table: 'tpl_players',
       query: `UPDATE tpl_players
-              SET pl_nzb = (SELECT pl_nzb FROM tpl_players WHERE pl_plid = $1)
+              SET pl_player_nzb = (SELECT pl_player_nzb FROM tpl_players WHERE pl_plid = $1)
               WHERE pl_plid = $2
-                AND pl_nzb = 0
-                AND (SELECT pl_nzb FROM tpl_players WHERE pl_plid = $1) > 0`,
+                AND pl_player_nzb = 0
+                AND (SELECT pl_player_nzb FROM tpl_players WHERE pl_plid = $1) > 0`,
       params: [discard_plid, keep_plid]
     })
     if (!transferNzbResult.ok) throw new Error('players/merge/transfer-nzb: ' + transferNzbResult.error)

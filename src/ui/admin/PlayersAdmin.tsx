@@ -5,6 +5,10 @@
 //    PlayersAdmin — the /owner/players manager. Server-paginated player table (name/NZB#
 //    filters, debounced) with a per-row "track" checkbox that PATCHes pl_tracked, and a header
 //    showing the overall tracked/total counts.
+//
+//  3) CHANGE HISTORY
+//    2026-12-12 — club column shows cl_club (joined by pl_club_nzb); NZB# filter sent as
+//                 ?player_nzb=
 //==============================================================================================
 
 import { useState, useEffect } from 'react'
@@ -18,9 +22,10 @@ import { BACK_KEY, ROWS_PER_PAGE, FILTER_DEBOUNCE_MS, WIDTH_NAME, WIDTH_NZB, WID
 
 interface PlayerRow {
   pl_plid:             number
-  pl_nzb: number | null
+  pl_player_nzb: number | null
   pl_name:             string
-  pl_club:             string
+  pl_club_nzb:         number
+  cl_club:             string | null
   pl_rank:             string
   pl_grade:            string
   pl_rating:           number
@@ -37,7 +42,7 @@ export default function PlayersAdmin() {
   const [trackedCount,  setTrackedCount]  = useState(0)
   const [hasLoadedOnce, setHasLoadedOnce] = useState(false)
   const [filter_name,   setFilter_name]   = useState('')
-  const [filter_nzb,    setFilter_nzb]    = useState('')
+  const [filter_player_nzb,    setFilter_player_nzb]    = useState('')
   const [page,          setPage]          = useState(1)
   const [itemsPerPage,  setItemsPerPage]  = useState(ROWS_PER_PAGE)
   const [toggling,      setToggling]      = useState<Set<number>>(new Set())
@@ -54,7 +59,7 @@ export default function PlayersAdmin() {
   }, [])
 
   // Reset to page 1 whenever a filter changes
-  useEffect(() => { setPage(1) }, [filter_name, filter_nzb])
+  useEffect(() => { setPage(1) }, [filter_name, filter_player_nzb])
 
   // Fetch only the current page from the server (debounced)
   useEffect(() => {
@@ -63,7 +68,7 @@ export default function PlayersAdmin() {
         try {
           const params = new URLSearchParams()
           if (filter_name) params.set('name', filter_name)
-          if (filter_nzb)  params.set('nzb', filter_nzb)
+          if (filter_player_nzb)  params.set('player_nzb', filter_player_nzb)
           params.set('page', String(page))
           params.set('itemsPerPage', String(itemsPerPage))
 
@@ -77,7 +82,7 @@ export default function PlayersAdmin() {
       })()
     }, FILTER_DEBOUNCE_MS)
     return () => clearTimeout(timer)
-  }, [filter_name, filter_nzb, page, itemsPerPage])
+  }, [filter_name, filter_player_nzb, page, itemsPerPage])
 
   //----------------------------------------------------------------------------------------------
   //  toggle — PATCHes /api/admin/players/[plid]/all-results to flip pl_tracked, updating the row
@@ -107,7 +112,7 @@ export default function PlayersAdmin() {
       <div className='flex items-center gap-4'>
         <FilterName value={filter_name} onChange={setFilter_name}
           placeholder='Filter by name…' overrideClass={`${WIDTH_NAME} px-2.5 py-1 text-sm`} />
-        <NumberFilterInput value={filter_nzb} onChange={setFilter_nzb}
+        <NumberFilterInput value={filter_player_nzb} onChange={setFilter_player_nzb}
           placeholder='Filter by NZB#…' overrideClass={`${WIDTH_NZB} px-2.5 py-1 text-sm`} />
         <span className='text-sm text-gray-500'>
           {trackedCount} tracked · {totalCount} total
@@ -132,7 +137,7 @@ export default function PlayersAdmin() {
                 </tr>
               </thead>
               <tbody>
-                {players.map(({ pl_plid, pl_name, pl_nzb, pl_club, pl_rank, a1_sessions, a1_avg_pct, pl_tracked }) => (
+                {players.map(({ pl_plid, pl_name, pl_player_nzb, cl_club, pl_rank, a1_sessions, a1_avg_pct, pl_tracked }) => (
                   <tr key={pl_plid}
                     className={`border-b border-gray-100 ${pl_tracked ? 'bg-green-50' : 'hover:bg-gray-50'}`}>
                     <td className='py-1.5'>
@@ -146,8 +151,8 @@ export default function PlayersAdmin() {
                         {pl_name}
                       </Link>
                     </td>
-                    <td className='py-1.5 text-gray-500 text-xs'>{pl_nzb || '—'}</td>
-                    <td className='py-1.5 text-gray-500 text-xs'>{pl_club || '—'}</td>
+                    <td className='py-1.5 text-gray-500 text-xs'>{pl_player_nzb || '—'}</td>
+                    <td className='py-1.5 text-gray-500 text-xs'>{cl_club || '—'}</td>
                     <td className='py-1.5 text-gray-500 text-xs'>{pl_rank || '—'}</td>
                     <td className='py-1.5 text-right text-gray-600'>{a1_sessions}</td>
                     <td className='py-1.5 text-right text-gray-600'>
