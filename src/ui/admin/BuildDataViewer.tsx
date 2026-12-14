@@ -473,6 +473,7 @@ function PlayerStatsTab({ sharedFilters, onKeyClick }: TabProps) {
   const [filter_pl_name,     setFilter_pl_name]     = useState('')
   const [filter_plid,        setFilter_plid]        = useState(() => sharedFilters.plid?.value ?? '')
   const [filter_group,       setFilter_group]       = useState<string[]>([])
+  const [filter_period,      setFilter_period]      = useState<string[]>([])
   const [filter_score_type,     setFilter_score_type]     = useState<string[]>([])
   const [filter_sessions,    setFilter_sessions]    = useState('')
   const [filter_avg,         setFilter_avg]         = useState('')
@@ -498,12 +499,14 @@ function PlayerStatsTab({ sharedFilters, onKeyClick }: TabProps) {
   }
 
   const groupOptions = Array.from(new Set(stats.map(r => String(r.a1_group ?? '')))).filter(Boolean).sort()
+  const periodOptions = Array.from(new Set(stats.map(r => String(r.a1_period ?? '')))).filter(Boolean).sort()
   const score_typeOptions = Array.from(new Set(stats.map(r => String(r.a1_score_type ?? '')))).filter(Boolean).sort()
 
   const filteredStats = stats.filter(r => {
     if (filter_pl_name     && !String(r.pl_name ?? '').toLowerCase().includes(filter_pl_name.toLowerCase())) return false
     if (filter_plid        && !String(r.a1_plid ?? '').includes(filter_plid)) return false
     if (filter_group.length > 0 && !filter_group.includes(String(r.a1_group ?? ''))) return false
+    if (filter_period.length > 0 && !filter_period.includes(String(r.a1_period ?? ''))) return false
     if (filter_score_type.length > 0 && !filter_score_type.includes(String(r.a1_score_type ?? ''))) return false
     if (!numMatch(filter_sessions, r.a1_sessions)) return false
     if (!numMatch(filter_avg,      r.a1_score_avg))      return false
@@ -515,6 +518,7 @@ function PlayerStatsTab({ sharedFilters, onKeyClick }: TabProps) {
     pl_name:     <FText placeholder='name…'     value={filter_pl_name}  onChange={setFilter_pl_name} />,
     a1_plid:     <FText placeholder='id…'       value={filter_plid}     onChange={setFilter_plid} />,
     a1_group:    <FMultiSelect options={groupOptions}   value={filter_group}   onChange={setFilter_group} />,
+    a1_period:   <FMultiSelect options={periodOptions}  value={filter_period}  onChange={setFilter_period} />,
     a1_score_type:  <FMultiSelect options={score_typeOptions} value={filter_score_type} onChange={setFilter_score_type} />,
     a1_sessions: <FText placeholder='sessions…' value={filter_sessions} onChange={setFilter_sessions} />,
     a1_score_avg:      <FText placeholder='avg…'      value={filter_avg}      onChange={setFilter_avg} />,
@@ -552,6 +556,7 @@ function PartnerStatsTab({ sharedFilters, onKeyClick }: TabProps) {
 
   const [filter_paid,        setFilter_paid]        = useState(() => sharedFilters.paid?.value ?? '')
   const [filter_group,       setFilter_group]       = useState<string[]>([])
+  const [filter_period,      setFilter_period]      = useState<string[]>([])
   const [filter_score_type,     setFilter_score_type]     = useState<string[]>([])
   const [filter_sessions,    setFilter_sessions]    = useState('')
   const [filter_avg,         setFilter_avg]         = useState('')
@@ -577,11 +582,13 @@ function PartnerStatsTab({ sharedFilters, onKeyClick }: TabProps) {
   }
 
   const groupOptions = Array.from(new Set(stats.map(r => String(r.a2_group ?? '')))).filter(Boolean).sort()
+  const periodOptions = Array.from(new Set(stats.map(r => String(r.a2_period ?? '')))).filter(Boolean).sort()
   const score_typeOptions = Array.from(new Set(stats.map(r => String(r.a2_score_type ?? '')))).filter(Boolean).sort()
 
   const filteredStats = stats.filter(r => {
     if (filter_paid        && !String(r.a2_paid ?? '').includes(filter_paid)) return false
     if (filter_group.length > 0 && !filter_group.includes(String(r.a2_group ?? ''))) return false
+    if (filter_period.length > 0 && !filter_period.includes(String(r.a2_period ?? ''))) return false
     if (filter_score_type.length > 0 && !filter_score_type.includes(String(r.a2_score_type ?? ''))) return false
     if (!numMatch(filter_sessions, r.a2_sessions)) return false
     if (!numMatch(filter_avg,      r.a2_score_avg))      return false
@@ -592,6 +599,7 @@ function PartnerStatsTab({ sharedFilters, onKeyClick }: TabProps) {
   const filters: Record<string, React.ReactNode> = {
     a2_paid:     <FText placeholder='id…'       value={filter_paid}     onChange={setFilter_paid} />,
     a2_group:    <FMultiSelect options={groupOptions}   value={filter_group}   onChange={setFilter_group} />,
+    a2_period:   <FMultiSelect options={periodOptions}  value={filter_period}  onChange={setFilter_period} />,
     a2_score_type:  <FMultiSelect options={score_typeOptions} value={filter_score_type} onChange={setFilter_score_type} />,
     a2_sessions: <FText placeholder='sessions…' value={filter_sessions} onChange={setFilter_sessions} />,
     a2_score_avg:      <FText placeholder='avg…'      value={filter_avg}      onChange={setFilter_avg} />,

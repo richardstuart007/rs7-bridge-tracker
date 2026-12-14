@@ -3,10 +3,12 @@
 //==============================================================================================
 //  1) DESCRIPTION
 //    PlayerPageClient — the /player/[id] page body. Two modes: with a ?partner= param it shows
-//    that one partnership (header + scoring toggle + PerformanceChart); without one it shows
-//    the full player view — a Player Stats / Player History / Partners tab set, with a filtered,
-//    client-paginated history table (Data / Graph views) and CSV export. Filter + tab state is
-//    mirrored to sessionStorage per player id and restored on mount.
+//    that one partnership (heading, then a Data / Graph switch opening on Data: the pair's
+//    sessions in the shared history table, or the chart with its scoring toggle); without one
+//    it shows the full player view — a heading (club, grade, rank and recent form per scoring
+//    type) over a Player History / Partners / Player Stats tab set. Player History has Data /
+//    Graph views and "Export all data". Tab state is mirrored to sessionStorage per player id
+//    and restored on mount; the history filters are saved by useResultsHistoryFilters.
 //
 //    Parameters:
 //      playerId — the pl_plid to display
@@ -18,55 +20,34 @@
 //    2026-12-13 — partnership view has a scoring toggle, starting on the type the pair plays
 //                 most, and lists averages that are zero or below; "All Partners History" is now
 //                 "Partners", one row per partner; the Tracked badge became the My players star
+//    2026-12-14 — tabs Player History / Partners / Player Stats (History still first); club,
+//                 grade and rank in the heading with recent form (last RECENT_FORM_SESSIONS)
+//                 per scoring type; the history table moved to ResultsHistory (shared with
+//                 the partnership page, which gains Data / Graph opening on Data); one
+//                 "Export all data" button; "All partners" graph line; tabs via AppTab;
+//                 Consistency from CONSISTENCY_MIN_SESSIONS
+//    2026-12-15 — club / grade / rank and recent form moved to a collapsible "Player summary"
+//                 MyBox, its open / closed state remembered (PLAYER_SUMMARY_OPEN_STORAGE_KEY)
 //==============================================================================================
 
-import { useState, useEffect, useMemo, useRef } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useSearchParams } from 'next/navigation'
-import Link from 'next/link'
 import { getPlayerById, getPartnerStats, getPlayerAllGroupStats } from '@/src/lib/actions/players'
-import { StringMultiSelect, ClubSelect, EventTypeSelect } from '@/src/ui/shared/LookupSelects'
-import { TableEmptyRow } from '@/src/ui/shared/TableEmptyRow'
-import { FilterName } from '@/src/ui/shared/FilterName'
-import { FilterDate } from '@/src/ui/shared/FilterDate'
-import { FilterDayOfWeek } from '@/src/ui/shared/FilterDayOfWeek'
-import { FilterIsSummary } from '@/src/ui/shared/FilterIsSummary'
-import { FilterPlid } from '@/src/ui/shared/FilterPlid'
-import { FilterRunId } from '@/src/ui/shared/FilterRunId'
 import { MyPlayerStar } from '@/src/ui/shared/MyPlayerStar'
-import { ScoreTypeSelect, ScoreTypeToggle, formatScoreValue, mostPlayedScoreType } from '@/src/ui/shared/ScoreTypeSelects'
+import { ScoreTypeToggle, formatScoreValue, mostPlayedScoreType } from '@/src/ui/shared/ScoreTypeSelects'
+import { AppTab, AppViewSwitch } from '@/src/ui/shared/AppTab'
+import { formatRecentForm } from '@/src/lib/formatRecentForm'
 import PerformanceChart from './PerformanceChart'
 import PartnersTable from './PartnersTable'
-import MyPaginationFooter from 'rs7-shared/MyPaginationFooter'
+import { ResultRow, useResultsHistoryFilters, ResultsHistoryTable, ExportAllButton, resultScoreValue } from './ResultsHistory'
 import { MyButton } from 'rs7-shared/MyButton'
-import { MyTab } from 'rs7-shared/MyTab'
+import MyBox from 'rs7-shared/MyBox'
 import { MyBackHomeNav } from 'rs7-shared/MyBackHomeNav'
-import { useBackNav, saveBackNav } from 'rs7-shared/useBackNav'
-import { isSelectionFiltering, SELECTION_ALL, serializeSelection } from 'rs7-shared/isSelectionFiltering'
+import { useBackNav } from 'rs7-shared/useBackNav'
 import {
-  BACK_KEY, ROWS_PER_PAGE, SCORING_TYPES, CONSISTENCY_LEVELS, TABLE_MIN_HEIGHT_PX, SESSION_STORAGE_PREFIX,
-  WIDTH_RUN_ID, WIDTH_DATE, WIDTH_DAY_OF_WEEK, WIDTH_PLID, WIDTH_NAME, WIDTH_CLUB, WIDTH_TOURNAMENT_TYPE,
-  WIDTH_EVENT_TYPE, WIDTH_SCORING, WIDTH_IS_SUMMARY
+  BACK_KEY, SCORING_TYPES, CONSISTENCY_LEVELS, CONSISTENCY_MIN_SESSIONS, SESSION_STORAGE_PREFIX, RECENT_FORM_SESSIONS,
+  PLAYER_SUMMARY_OPEN_STORAGE_KEY
 } from '@/src/lib/constants'
-
-interface ResultRow {
-  session_id:      number
-  run_id:       number
-  date:            string
-  day_of_week:     string
-  score_type:         string
-  session_name:    string
-  club:            string   // the club name (tcl_clubs.cl_club)
-  club_nzb:        number
-  tournament:      string
-  event_type:      string
-  is_summary:      boolean | null
-  percentage:      number
-  vp:              number | null
-  ximp:            number | null
-  partner_id:         number
-  partner_name:       string
-  partner_player_nzb:  number | null
-}
 
 interface Player {
   pl_plid:             number
@@ -82,11 +63,29 @@ interface Player {
   pl_c_points:         number
 }
 
+type PlayerTab = 'history' | 'partners' | 'stats'
+type HistoryView = 'data' | 'graph'
+
+//
+//  Tabs in display order; Player History is the default
+//
+const PLAYER_TABS: { value: PlayerTab; label: string }[] = [
+  { value: 'history',  label: 'Player History' },
+  { value: 'partners', label: 'Partners' },
+  { value: 'stats',    label: 'Player Stats' },
+]
+const HISTORY_VIEWS: { value: HistoryView; label: string }[] = [
+  { value: 'data',  label: 'Data' },
+  { value: 'graph', label: 'Graph' },
+]
+const CLEAR_BUTTON_CLASS = 'text-xs text-blue-600 hover:underline bg-transparent hover:bg-transparent h-auto md:h-auto px-0'
+
 //----------------------------------------------------------------------------------
 //  playerStorageKey — the per-player sessionStorage key for this page's saved state
 //----------------------------------------------------------------------------------
 function playerStorageKey(id: number): string {
-  return `${SESSION_STORAGE_PREFIX}player_state_${id}`
+  const key = `${SESSION_STORAGE_PREFIX}player_state_${id}`
+  return key
 }
 
 //----------------------------------------------------------------------------------
@@ -102,7 +101,6 @@ export default function PlayerPageClient({ playerId }: { playerId: number }) {
   const partnerParam = searchParams.get('partner')
   const filterPartnerId = partnerParam ? parseInt(partnerParam, 10) : null
   const restoredRef  = useRef(false)
-  const savedRef     = useRef<Record<string, unknown> | null>(null)
 
   const backPath = useBackNav(BACK_KEY)
 
@@ -116,123 +114,46 @@ export default function PlayerPageClient({ playerId }: { playerId: number }) {
   const [loading,      setLoading]      = useState(true)
   const [error,        setError]        = useState<string | null>(null)
 
-  // Filters
-  const [filter_run_id,              setFilter_run_id]              = useState('')
-  const [filter_date_from,           setFilter_date_from]           = useState('')
-  const [filter_day_of_week,          setFilter_day_of_week]          = useState('')
-  const [filter_plid, setFilter_plid] = useState<Set<number>>(new Set())
-  const [score_type,            setScore_type]            = useState<(typeof SCORING_TYPES)[number]>('MP')
-  const [pair_score_type,        setPair_score_type]        = useState<(typeof SCORING_TYPES)[number] | null>(null)
-  const [stats_score_type,       setStats_score_type]        = useState<(typeof SCORING_TYPES)[number]>('MP')
+  const [score_type,       setScore_type]       = useState<(typeof SCORING_TYPES)[number]>('MP')
+  const [pair_score_type,  setPair_score_type]  = useState<(typeof SCORING_TYPES)[number] | null>(null)
+  const [stats_score_type, setStats_score_type] = useState<(typeof SCORING_TYPES)[number]>('MP')
+  const [activeTab,        setActiveTab]        = useState<PlayerTab>('history')
+  const [historyView,      setHistoryView]      = useState<HistoryView>('data')
+  const [pairView,         setPairView]         = useState<HistoryView>('data')
 
-  const [filter_name,  setFilter_name]  = useState('')
-  const [filter_club_nzb,      setFilter_club_nzb]      = useState<Set<string>>(new Set())
-  const [clubOptions,        setClubOptions]        = useState<string[]>([])
-  const [filter_tournament,setFilter_tournament]= useState<Set<string>>(new Set(['A', 'B', 'C']))
-  const [filter_event_type, setFilter_event_type] = useState<Set<string>>(new Set())
-  const [eventTypeOptions,   setEventTypeOptions]   = useState<string[]>([])
-  const [filter_is_summary,        setFilter_is_summary]        = useState<'all' | 'summary' | 'session'>('all')
-  const [filter_score_type,      setFilter_score_type]      = useState<'all' | (typeof SCORING_TYPES)[number]>('all')
-  const [activeTab,    setActiveTab]    = useState<'stats' | 'history' | 'partners'>('history')
-  const [historyView,  setHistoryView]  = useState<'data' | 'graph'>('data')
-  const [currentPage,  setCurrentPage]  = useState(1)
-  const [itemsPerPage, setItemsPerPage] = useState(ROWS_PER_PAGE)
+  //
+  //  The history table's filters: one saved state per player, and one per partnership
+  //
+  const historyKey = filterPartnerId !== null
+    ? `${SESSION_STORAGE_PREFIX}pair_history_${playerId}_${filterPartnerId}`
+    : `${SESSION_STORAGE_PREFIX}player_history_${playerId}`
+  const history = useResultsHistoryFilters(results, historyKey)
 
   // ── Restore from sessionStorage on mount (does NOT set restoredRef) ──
   useEffect(() => {
     const s = loadPlayerSaved(playerId)
-    savedRef.current = s
     if (s) {
       if (s.activeTab === 'stats' || s.activeTab === 'history' || s.activeTab === 'partners') setActiveTab(s.activeTab)
       if (s.historyView === 'data' || s.historyView === 'graph') setHistoryView(s.historyView)
-      if (s.filter_run_id)                  setFilter_run_id(s.filter_run_id as string)
-      if (s.filter_date_from)               setFilter_date_from(s.filter_date_from as string)
-      if (s.filter_day_of_week)              setFilter_day_of_week(s.filter_day_of_week as string)
-      if (s.score_type)                setScore_type(s.score_type as (typeof SCORING_TYPES)[number])
-      if (s.stats_score_type)           setStats_score_type(s.stats_score_type as (typeof SCORING_TYPES)[number])
-      if (s.filter_name)      setFilter_name(s.filter_name as string)
-      if (Array.isArray(s.filter_tournament) && s.filter_tournament.length) setFilter_tournament(new Set(s.filter_tournament as string[]))
-      if (s.filter_is_summary)            setFilter_is_summary(s.filter_is_summary as 'all' | 'summary' | 'session')
-      if (s.filter_score_type)          setFilter_score_type(s.filter_score_type as 'all' | (typeof SCORING_TYPES)[number])
-      if (s.currentPage)            setCurrentPage(s.currentPage as number)
-      if (s.itemsPerPage)           setItemsPerPage(s.itemsPerPage as number)
+      if (s.score_type)       setScore_type(s.score_type as (typeof SCORING_TYPES)[number])
+      if (s.stats_score_type) setStats_score_type(s.stats_score_type as (typeof SCORING_TYPES)[number])
     }
   }, [playerId])
 
-  // ── Save to sessionStorage on every filter change (guarded until after restore) ──
+  // ── Save to sessionStorage on every change (guarded until after restore) ──
   useEffect(() => {
     if (!restoredRef.current) return
     try {
       sessionStorage.setItem(playerStorageKey(playerId), JSON.stringify({
-        activeTab, historyView, filter_run_id, filter_date_from, filter_day_of_week, score_type, stats_score_type, filter_name,
-        filter_tournament: serializeSelection([...filter_tournament], 3),
-        filter_club_nzb: serializeSelection([...filter_club_nzb], clubOptions.length),
-        filter_event_type: serializeSelection([...filter_event_type], eventTypeOptions.length),
-        filter_plid: serializeSelection([...filter_plid].map(String), new Set(results.map(r => r.partner_id)).size),
-        filter_is_summary, filter_score_type, currentPage, itemsPerPage,
+        activeTab, historyView, score_type, stats_score_type,
       }))
     } catch {}
-  }, [playerId, activeTab, filter_run_id, filter_date_from, filter_day_of_week, score_type, stats_score_type, filter_name,
-      filter_tournament, filter_club_nzb, clubOptions.length, filter_event_type, eventTypeOptions.length, filter_plid, results,
-      filter_is_summary, filter_score_type, currentPage, itemsPerPage])
+  }, [playerId, activeTab, historyView, score_type, stats_score_type])
 
   // ── Mark restoration complete (declared after save so save is blocked on first render) ──
   useEffect(() => {
     restoredRef.current = true
   }, [playerId])
-
-  const uniquePartners = useMemo(() => {
-    const seen = new Map<number, { name: string; player_nzb: number | null; count: number }>()
-    results.forEach(r => {
-      const entry = seen.get(r.partner_id)
-      if (entry) entry.count++
-      else seen.set(r.partner_id, { name: r.partner_name, player_nzb: r.partner_player_nzb ?? null, count: 1 })
-    })
-    return [...seen.entries()]
-      .map(([plid, { name, player_nzb, count }]) => ({ plid, name, player_nzb, count }))
-      .sort((a, b) => a.name.localeCompare(b.name))
-  }, [results])
-
-
-  // Initialise partners to all on load, or restore saved subset
-  useEffect(() => {
-    const all = new Set(results.map(r => r.partner_id))
-    const saved = savedRef.current?.filter_plid as string[] | typeof SELECTION_ALL | undefined
-    if (Array.isArray(saved) && saved.length) {
-      const valid = new Set(saved.map(Number).filter(id => all.has(id)))
-      setFilter_plid(valid.size > 0 ? valid : all)
-    } else {
-      setFilter_plid(all)
-    }
-  }, [results])
-
-  const sessionsSorted = useMemo(() => {
-    let rows = [...results].sort((a, b) => (a.date > b.date ? -1 : 1))
-    if (filter_run_id)            rows = rows.filter(r => String(r.run_id).includes(filter_run_id))
-    if (filter_date_from)         rows = rows.filter(r => r.date.slice(0, 10) >= filter_date_from)
-    if (filter_day_of_week)        rows = rows.filter(r => r.day_of_week === filter_day_of_week)
-    if (filter_plid.size < uniquePartners.length)
-                          rows = rows.filter(r => filter_plid.has(r.partner_id))
-    if (filter_score_type !== 'all') rows = rows.filter(r => r.score_type === filter_score_type)
-
-    if (filter_name)     rows = rows.filter(r => r.session_name.toLowerCase().includes(filter_name.toLowerCase()))
-    if (isSelectionFiltering([...filter_club_nzb], clubOptions.length))
-                               rows = rows.filter(r => filter_club_nzb.has(String(r.club_nzb)))
-    if (isSelectionFiltering([...filter_tournament], 3))
-                               rows = rows.filter(r => filter_tournament.has((r.tournament ?? '').match(/[ABC]$/i)?.[0]?.toUpperCase() ?? ''))
-    if (isSelectionFiltering([...filter_event_type], eventTypeOptions.length))
-                               rows = rows.filter(r => filter_event_type.has(r.event_type))
-    if (filter_is_summary === 'summary') rows = rows.filter(r => r.is_summary === true)
-    if (filter_is_summary === 'session') rows = rows.filter(r => r.is_summary !== true)
-    return rows
-  }, [results, filter_run_id, filter_date_from, filter_day_of_week, filter_plid, uniquePartners.length,
-      filter_score_type, filter_name,
-      filter_club_nzb, clubOptions.length, filter_tournament,
-      filter_event_type, eventTypeOptions.length, filter_is_summary])
-
-useEffect(() => { setCurrentPage(1) },
-    [filter_run_id, filter_date_from, filter_day_of_week, filter_plid, filter_score_type, filter_name,
-     filter_club_nzb, filter_tournament, filter_event_type, filter_is_summary])
 
   useEffect(() => {
     if (isNaN(playerId)) { setError('Invalid player ID'); setLoading(false); return }
@@ -267,84 +188,8 @@ useEffect(() => { setCurrentPage(1) },
   if (error)   return <div className='rounded bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700'>{error}</div>
   if (!player) return null
 
-  const hasFilter = !!(filter_run_id || filter_date_from || filter_day_of_week ||
-    filter_name ||
-    filter_plid.size < uniquePartners.length ||
-    isSelectionFiltering([...filter_club_nzb], clubOptions.length) ||
-    isSelectionFiltering([...filter_tournament], 3) ||
-    isSelectionFiltering([...filter_event_type], eventTypeOptions.length) ||
-    filter_score_type !== 'all')
-
-  //--------------------------------------------------------------------------------------------
-  //  clearFilters — resets every history-table filter to its "no filter" state
-  //--------------------------------------------------------------------------------------------
-  function clearFilters() {
-    setFilter_date_from(''); setFilter_day_of_week('')
-    setFilter_plid(new Set(results.map(r => r.partner_id)))
-    setFilter_name('')
-    setFilter_club_nzb(new Set(clubOptions))
-    setFilter_tournament(new Set(['A', 'B', 'C']))
-    setFilter_event_type(new Set(eventTypeOptions))
-    setFilter_score_type('all')
-  }
-
-  //--------------------------------------------------------------------------------------------
-  //  buildCSV — a CSV string (header + one row per result) for the given rows, with this
-  //  player's name/NZ# prepended to every line
-  //--------------------------------------------------------------------------------------------
-  function buildCSV(rows: ResultRow[]) {
-    //----------------------------------------------------------------------------------------------
-    //  esc — a CSV field, double-quote-escaped and quoted when it contains a comma, quote, or
-    //  newline
-    //----------------------------------------------------------------------------------------------
-    function esc(v: string | number | null | undefined) {
-      const s = String(v ?? '')
-      return s.includes(',') || s.includes('"') || s.includes('\n') ? `"${s.replace(/"/g, '""')}"` : s
-    }
-    const header = ['Player','NZB#','Run ID','Date','Day','Partner','Partner NZB#','Session','Club','Tournament','Event Type','Scoring','Summary','%','VP','XIMP']
-    const dataRows = rows.map(r => [
-      player!.pl_name,
-      player!.pl_player_nzb,
-      r.run_id,
-      r.date.slice(0, 10),
-      r.day_of_week,
-      r.partner_name,
-      r.partner_player_nzb ?? '',
-      r.session_name,
-      r.club,
-      r.tournament,
-      r.event_type,
-      r.score_type,
-      r.is_summary === true ? 'Summary' : r.is_summary === null ? '?' : 'Session',
-      r.score_type === 'MP' ? parseFloat(String(r.percentage)).toFixed(2) : '',
-      r.score_type === 'VP' ? parseFloat(String(r.vp ?? 0)).toFixed(2) : '',
-      r.score_type === 'XIMP' ? parseFloat(String(r.ximp ?? 0)).toFixed(2) : '',
-    ].map(esc).join(','))
-    return [header.join(','), ...dataRows].join('\n')
-  }
-
-  //--------------------------------------------------------------------------------------------
-  //  exportCSV — downloads the currently-filtered history rows as a CSV
-  //--------------------------------------------------------------------------------------------
-  function exportCSV() {
-    const csv = buildCSV(sessionsSorted)
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }))
-    const a = document.createElement('a')
-    a.href = url; a.download = `${player!.pl_name.replace(/\s+/g, '_')}_sessions.csv`
-    a.click(); URL.revokeObjectURL(url)
-  }
-
-  //--------------------------------------------------------------------------------------------
-  //  exportGraphCSV — downloads the filtered history rows for just the graphed scoring type
-  //--------------------------------------------------------------------------------------------
-  function exportGraphCSV() {
-    const filtered = sessionsSorted.filter(r => r.score_type === score_type)
-    const csv = buildCSV(filtered)
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }))
-    const a = document.createElement('a')
-    a.href = url; a.download = `${player!.pl_name.replace(/\s+/g, '_')}_${score_type}.csv`
-    a.click(); URL.revokeObjectURL(url)
-  }
+  const fileStem = player.pl_name.replace(/\s+/g, '_')
+  const hasResults = results.length > 0
 
   // ── Partnership mode ──────────────────────────────────────────────────────
   if (filterPartnerId !== null) {
@@ -353,6 +198,15 @@ useEffect(() => { setCurrentPage(1) },
     //  Until the user picks a scoring type, chart the one this pair plays most
     //
     const chart_score_type = pair_score_type ?? mostPlayedScoreType(results)
+    const pairSessions = partnerStats.length ? partnerStats.reduce((sum, r) => sum + r.a2_sessions, 0) : results.length
+    const pairSessionsText = `${pairSessions} session${pairSessions !== 1 ? 's' : ''} together`
+    const pairAverages = partnerStats
+      .filter(r => r.a2_sessions > 0)
+      .map(r => ({ key: r.a2_score_type, label: `${r.a2_score_type} Avg:`, value: formatScoreValue(r.a2_score_type, r.a2_score_avg) }))
+    const pairFileName = `${fileStem}_with_${partnerName.replace(/\s+/g, '_')}_all_results.csv`
+    const showPairData = pairView === 'data'
+    const showPairGraph = pairView === 'graph'
+    const showPairClear = showPairData && history.hasFilter
     return (
       <div className='space-y-6'>
         <div className='rounded border border-gray-200 p-4'>
@@ -361,24 +215,33 @@ useEffect(() => { setCurrentPage(1) },
             {player.pl_name} <span className='text-gray-400 font-normal'>with</span> {partnerName}
           </h1>
           <div className='flex flex-wrap gap-4 text-sm text-gray-500 mt-1'>
-            <span>
-              {partnerStats.length ? partnerStats.reduce((sum, r) => sum + r.a2_sessions, 0) : results.length} session
-              {(partnerStats.length ? partnerStats.reduce((sum, r) => sum + r.a2_sessions, 0) : results.length) !== 1 ? 's' : ''} together
-            </span>
-            {partnerStats.filter(r => r.a2_sessions > 0).map(r => (
-              <span key={r.a2_score_type}>{r.a2_score_type} Avg: <strong>{formatScoreValue(r.a2_score_type, r.a2_score_avg)}</strong></span>
+            <span>{pairSessionsText}</span>
+            {pairAverages.map(a => (
+              <span key={a.key}>{a.label} <strong>{a.value}</strong></span>
             ))}
           </div>
         </div>
         <div className='rounded border border-gray-200 p-4'>
-          {results.length === 0
+          {!hasResults
             ? <div className='text-sm text-gray-400 py-4 text-center'>No results recorded for this partnership</div>
             : (
               <>
-                <div className='flex items-center gap-2 mb-3'>
-                  <ScoreTypeToggle value={chart_score_type} onChange={setPair_score_type} />
+                <div className='flex items-center justify-between mb-3'>
+                  <AppViewSwitch options={HISTORY_VIEWS} value={pairView} onChange={setPairView} />
+                  <div className='flex items-center gap-2'>
+                    {showPairClear && <MyButton onClick={history.clearFilters} overrideClass={CLEAR_BUTTON_CLASS}>Clear filters</MyButton>}
+                    <ExportAllButton player={player} results={results} fileName={pairFileName} />
+                  </div>
                 </div>
-                <PerformanceChart results={results} score_type={chart_score_type} />
+                {showPairData && <ResultsHistoryTable history={history} playerId={playerId} showPartner={false} />}
+                {showPairGraph && (
+                  <>
+                    <div className='flex items-center gap-2 mb-3'>
+                      <ScoreTypeToggle value={chart_score_type} onChange={setPair_score_type} />
+                    </div>
+                    <PerformanceChart results={results} score_type={chart_score_type} />
+                  </>
+                )}
               </>
             )}
         </div>
@@ -387,6 +250,22 @@ useEffect(() => { setCurrentPage(1) },
   }
 
   // ── Full player view ──────────────────────────────────────────────────────
+  //
+  //  Heading: club, grade and rank, then one recent-form line per scoring type played
+  //
+  const playerDetail = [player.cl_club, player.pl_grade && `Grade ${player.pl_grade}`, player.pl_rank && `Rank ${player.pl_rank}`]
+    .filter(Boolean).join(' · ')
+  const formLines = recentFormLines(results)
+  const tabs = PLAYER_TABS.map(t => ({ ...t, isActive: activeTab === t.value }))
+  const showHistory = activeTab === 'history'
+  const showPartners = activeTab === 'partners'
+  const showStats = activeTab === 'stats'
+  const showHistoryData = historyView === 'data'
+  const showHistoryGraph = historyView === 'graph'
+  const showHistoryClear = showHistoryData && history.hasFilter
+  const historyCountText = `${history.filteredRows.length} of ${results.length}`
+  const playerFileName = `${fileStem}_all_results.csv`
+
   return (
     <div className='space-y-6'>
       {/* Player info */}
@@ -401,24 +280,61 @@ useEffect(() => { setCurrentPage(1) },
         </div>
       </div>
 
+      {/* Player summary — club, grade, rank and recent form; open / closed remembered */}
+      <MyBox title='Player summary' collapsible defaultOpen storageKey={PLAYER_SUMMARY_OPEN_STORAGE_KEY}>
+        <div className='text-sm text-gray-600'>{playerDetail}</div>
+        {formLines.map(line => <div key={line} className='text-sm text-gray-600'>{line}</div>)}
+      </MyBox>
+
       {/* Tabs */}
       <div className='flex gap-1 border-b border-gray-200'>
-        {(['stats', 'history', 'partners'] as const).map(tab => (
-          <MyTab key={tab} active={activeTab === tab} onClick={() => setActiveTab(tab)}
-            underlineActiveClass='px-4 py-1.5 text-sm font-medium rounded-t border border-b-0 bg-white border-gray-200 text-gray-900'
-            underlineInactiveClass='px-4 py-1.5 text-sm font-medium rounded-t border border-b-0 bg-gray-50 border-transparent text-gray-500 hover:text-gray-700'>
-            {tab === 'stats' ? 'Player Stats' : tab === 'history' ? 'Player History' : 'Partners'}
-          </MyTab>
+        {tabs.map(t => (
+          <AppTab key={t.value} kind='main' active={t.isActive} onClick={() => setActiveTab(t.value)}>{t.label}</AppTab>
         ))}
       </div>
 
+      {/* Player History */}
+      {showHistory && (
+        <div className='rounded border border-gray-200 p-4'>
+          <div className='flex items-center justify-between mb-3'>
+            <div className='flex items-center gap-3'>
+              <h2 className='text-base font-semibold text-gray-800'>
+                Player History
+                <span className='ml-2 text-xs font-normal text-gray-400'>{historyCountText}</span>
+              </h2>
+              <AppViewSwitch options={HISTORY_VIEWS} value={historyView} onChange={setHistoryView} />
+            </div>
+            <div className='flex items-center gap-2'>
+              {showHistoryClear && <MyButton onClick={history.clearFilters} overrideClass={CLEAR_BUTTON_CLASS}>Clear filters</MyButton>}
+              <ExportAllButton player={player} results={results} fileName={playerFileName} />
+            </div>
+          </div>
+          {!hasResults && <div className='text-sm text-gray-400 py-4 text-center'>No results recorded yet</div>}
+          {hasResults && showHistoryGraph && (
+            <>
+              <div className='flex items-center gap-2 mb-3'>
+                <ScoreTypeToggle value={score_type} onChange={setScore_type} />
+              </div>
+              <PerformanceChart results={history.filteredRows} score_type={score_type} showAllPartners />
+            </>
+          )}
+          {hasResults && showHistoryData && <ResultsHistoryTable history={history} playerId={playerId} showPartner />}
+        </div>
+      )}
+
+      {/* Partners */}
+      {showPartners && (
+        <div className='rounded border border-gray-200 p-4'>
+          {!hasResults
+            ? <div className='text-sm text-gray-400 py-4 text-center'>No results recorded yet</div>
+            : <PartnersTable results={results} playerId={playerId} />}
+        </div>
+      )}
+
       {/* Player Stats */}
-      {activeTab === 'stats' && (
+      {showStats && (
         <div className='rounded border border-gray-200 p-4'>
           <div className='flex flex-wrap gap-4 text-sm text-gray-600'>
-            {player.cl_club && <span>Club: {player.cl_club}</span>}
-            {player.pl_rank && <span>Rank: {player.pl_rank}</span>}
-            {player.pl_grade && <span>Grade: {player.pl_grade}</span>}
             {player.pl_rating > 0 && <span>Rating: {player.pl_rating}</span>}
             {player.pl_a_points > 0 && <span>A pts: {player.pl_a_points}</span>}
             {player.pl_b_points > 0 && <span>B pts: {player.pl_b_points}</span>}
@@ -459,20 +375,20 @@ useEffect(() => { setCurrentPage(1) },
                       const label = consistencyLabel(r?.a1_pct_rank ?? null)
                       return (
                         <tr key={g}>
-                          <td className='text-center text-gray-600 py-0.5 px-4'>{g === 'all' ? 'All' : g}</td>
-                          <td className='text-right font-medium text-gray-700 py-0.5 px-4'>
+                          <td className='text-center text-gray-600 row-cell px-4'>{g === 'all' ? 'All' : g}</td>
+                          <td className='text-right font-medium text-gray-700 row-cell px-4'>
                             {sessions > 0 ? formatScoreValue(stats_score_type, r.a1_score_avg) : '—'}
                           </td>
-                          <td className='text-right text-xs text-gray-400 py-0.5 px-4'>
+                          <td className='text-right text-xs text-gray-400 row-cell px-4'>
                             {sessions > 0
                               ? (r.a1_avg_rank != null ? `${r.a1_avg_rank} of ${r.a1_group_total}` : 'Not enough sessions')
                               : ''}
                           </td>
-                          <td className='text-right text-gray-500 py-0.5 px-4'>
+                          <td className='text-right text-gray-500 row-cell px-4'>
                             {sessions > 0 ? sessions : ''}
                           </td>
-                          <td className={`text-left py-0.5 px-4 text-xs font-medium ${label?.cls ?? 'text-gray-300'}`}>
-                            {sessions >= 10 && label ? `${label.text} (${parseFloat(String(r.a1_score_stddev)).toFixed(2)})` : ''}
+                          <td className={`text-left row-cell px-4 text-xs font-medium ${label?.cls ?? 'text-gray-300'}`}>
+                            {sessions >= CONSISTENCY_MIN_SESSIONS && label ? `${label.text} (${parseFloat(String(r.a1_score_stddev)).toFixed(2)})` : ''}
                           </td>
                         </tr>
                       )
@@ -485,197 +401,29 @@ useEffect(() => { setCurrentPage(1) },
         </div>
       )}
 
-      {/* Player History */}
-      {activeTab === 'history' && (
-        <div className='rounded border border-gray-200 p-4'>
-          <div className='flex items-center justify-between mb-3'>
-            <div className='flex items-center gap-3'>
-              <h2 className='text-base font-semibold text-gray-800'>
-                Player History
-                <span className='ml-2 text-xs font-normal text-gray-400'>{sessionsSorted.length} of {results.length}</span>
-              </h2>
-              {/* Data / Graph sub-tabs */}
-              <div className='flex rounded border border-gray-300 overflow-hidden text-xs'>
-                {(['data', 'graph'] as const).map(v => (
-                  <MyTab key={v} variant='pill' active={historyView === v} onClick={() => setHistoryView(v)}
-                    pillActiveClass='px-2 py-0.5 capitalize rounded-none border-0 bg-blue-600 text-white'
-                    pillInactiveClass='px-2 py-0.5 capitalize rounded-none border-0 bg-white text-gray-700 hover:bg-gray-50'>
-                    {v}
-                  </MyTab>
-                ))}
-              </div>
-            </div>
-            <div className='flex items-center gap-2'>
-              {historyView === 'data' && hasFilter && (
-                <MyButton onClick={clearFilters} overrideClass='text-xs text-blue-600 hover:underline bg-transparent hover:bg-transparent h-auto md:h-auto px-0'>Clear filters</MyButton>
-              )}
-              {historyView === 'data'
-                ? <MyButton onClick={exportCSV} overrideClass='text-xs rounded border border-gray-300 bg-white px-2 py-0.5 hover:bg-gray-50 text-gray-700 h-auto md:h-auto'>Export CSV</MyButton>
-                : <MyButton onClick={exportGraphCSV} overrideClass='text-xs rounded border border-gray-300 bg-white px-2 py-0.5 hover:bg-gray-50 text-gray-700 h-auto md:h-auto'>Export Graph CSV</MyButton>
-              }
-            </div>
-          </div>
-          {results.length === 0 ? (
-            <div className='text-sm text-gray-400 py-4 text-center'>No results recorded yet</div>
-          ) : historyView === 'graph' ? (
-            <>
-              <div className='flex items-center gap-2 mb-3'>
-                <ScoreTypeToggle value={score_type} onChange={setScore_type} />
-              </div>
-              <PerformanceChart results={sessionsSorted} score_type={score_type} />
-            </>
-          ) : (
-            <div className='overflow-x-auto' style={{ minHeight: TABLE_MIN_HEIGHT_PX }}>
-              <table className='w-full text-sm'>
-                <thead>
-                  <tr className='border-b border-gray-200'>
-                    <th className={`py-1.5 text-left text-xs text-gray-500 font-medium ${WIDTH_RUN_ID}`}>Run ID</th>
-                    <th className={`py-1.5 text-left text-xs text-gray-500 font-medium ${WIDTH_DATE}`}>Date</th>
-                    <th className={`py-1.5 text-left text-xs text-gray-500 font-medium ${WIDTH_DAY_OF_WEEK}`}>Day</th>
-                    <th className={`py-1.5 text-left text-xs text-gray-500 font-medium ${WIDTH_PLID}`}>Partner</th>
-                    <th className={`py-1.5 text-left text-xs text-gray-500 font-medium ${WIDTH_NAME}`}>Session</th>
-                    <th className={`py-1.5 text-left text-xs text-gray-500 font-medium ${WIDTH_CLUB}`}>Club</th>
-                    <th className={`py-1.5 text-left text-xs text-gray-500 font-medium ${WIDTH_TOURNAMENT_TYPE}`}>Tournament</th>
-                    <th className={`py-1.5 text-left text-xs text-gray-500 font-medium ${WIDTH_EVENT_TYPE}`}>Event Type</th>
-                    <th className={`py-1.5 text-left text-xs text-gray-500 font-medium ${WIDTH_SCORING}`}>Scoring</th>
-                    <th className={`py-1.5 text-left text-xs text-gray-500 font-medium ${WIDTH_IS_SUMMARY}`}>Summary</th>
-                    <th className='py-1.5 text-right text-xs text-gray-500 font-medium w-16'>%</th>
-                    <th className='py-1.5 text-right text-xs text-gray-500 font-medium w-16'>VP</th>
-                    <th className='py-1.5 text-right text-xs text-gray-500 font-medium w-16'>XIMP</th>
-                  </tr>
-                  <tr className='border-b border-gray-100 bg-gray-50 align-top'>
-                    {/* Run ID */}
-                    <td className='py-1 pr-1'>
-                      <FilterRunId value={filter_run_id} onChange={setFilter_run_id} />
-                    </td>
-                    {/* Date from */}
-                    <td className='py-1 pr-1'>
-                      <FilterDate value={filter_date_from} onChange={setFilter_date_from} />
-                    </td>
-                    {/* Day */}
-                    <td className='py-1 pr-1'>
-                      <FilterDayOfWeek value={filter_day_of_week} onChange={setFilter_day_of_week} />
-                    </td>
-                    {/* Partner multi-select */}
-                    <td className='py-1 pr-1'>
-                      <FilterPlid players={uniquePartners} selected={filter_plid} onChange={setFilter_plid} />
-                    </td>
-                    {/* Session name */}
-                    <td className='py-1 pr-1'>
-                      <FilterName value={filter_name} onChange={setFilter_name} placeholder='Search…' />
-                    </td>
-                    {/* Club */}
-                    <td className='py-1 pr-1'>
-                      <ClubSelect selected={filter_club_nzb} onChange={setFilter_club_nzb}
-                        onOptionsLoaded={opts => {
-                          setClubOptions(opts)
-                          const saved = savedRef.current?.filter_club_nzb as string[] | typeof SELECTION_ALL | undefined
-                          if (Array.isArray(saved) && saved.length) {
-                            const valid = new Set(saved.filter(o => opts.includes(o)))
-                            setFilter_club_nzb(valid.size > 0 ? valid : new Set(opts))
-                          } else {
-                            setFilter_club_nzb(new Set(opts))
-                          }
-                        }} />
-                    </td>
-                    {/* Tournament */}
-                    <td className='py-1 pr-1'>
-                      <StringMultiSelect options={['A', 'B', 'C']} selected={filter_tournament} onChange={setFilter_tournament} />
-                    </td>
-                    {/* Event type */}
-                    <td className='py-1 pr-1'>
-                      <EventTypeSelect selected={filter_event_type} onChange={setFilter_event_type}
-                        onOptionsLoaded={opts => {
-                          setEventTypeOptions(opts)
-                          const saved = savedRef.current?.filter_event_type as string[] | typeof SELECTION_ALL | undefined
-                          if (Array.isArray(saved) && saved.length) {
-                            const valid = new Set(saved.filter(o => opts.includes(o)))
-                            setFilter_event_type(valid.size > 0 ? valid : new Set(opts))
-                          } else {
-                            setFilter_event_type(new Set(opts))
-                          }
-                        }} />
-                    </td>
-                    {/* Scoring filter */}
-                    <td className='py-1 pr-1'>
-                      <ScoreTypeSelect value={filter_score_type} onChange={v => setFilter_score_type(v as 'all' | (typeof SCORING_TYPES)[number])} includeAll />
-                    </td>
-                    {/* Summary filter */}
-                    <td className='py-1 pr-1'>
-                      <FilterIsSummary value={filter_is_summary} onChange={setFilter_is_summary} />
-                    </td>
-                    {/* %, VP, XIMP — no filter */}
-                    <td className='py-1' />
-                    <td className='py-1' />
-                    <td className='py-1' />
-                  </tr>
-                </thead>
-                <tbody>
-                  {sessionsSorted.length === 0 ? (
-                    <TableEmptyRow colSpan={13} message='No results match the current filters.' />
-                  ) : sessionsSorted.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage).map((r, i) => (
-                    <tr key={i}
-                      className='border-b border-gray-100 hover:bg-gray-50 cursor-pointer'
-                      onClick={() => {
-                        saveBackNav(BACK_KEY)
-                        window.location.href = `/session/${r.session_id}`
-                      }}
-                    >
-                      <td className='py-1.5 text-gray-400 text-xs font-mono'>{r.run_id}</td>
-                      <td className='py-1.5'>{r.date.slice(0, 10)}</td>
-                      <td className='py-1.5 text-gray-500'>{r.day_of_week}</td>
-                      <td className='py-1.5'>
-                        <Link href={`/player/${playerId}?partner=${r.partner_id}`}
-                          className='text-blue-600 hover:underline'
-                          onClick={e => { e.stopPropagation(); saveBackNav(BACK_KEY) }}>
-                          {r.partner_name}
-                        </Link>
-                      </td>
-                      <td className='py-1.5 text-gray-500 text-xs'>{r.session_name}</td>
-                      <td className='py-1.5 text-gray-500 text-xs'>{r.club}</td>
-                      <td className='py-1.5 text-gray-500 text-xs'>{r.tournament}</td>
-                      <td className='py-1.5 text-gray-500 text-xs'>{r.event_type}</td>
-                      <td className='py-1.5 text-xs text-gray-500'>{r.score_type}</td>
-                      <td className='py-1.5'>
-                        {r.is_summary === true
-                          ? <span className='rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-700'>Summary</span>
-                          : <span className='text-gray-400 text-xs'>{r.is_summary === null ? '?' : 'Session'}</span>}
-                      </td>
-                      <td className='py-1.5 text-right font-medium text-xs'>
-                        {r.score_type === 'MP' ? `${parseFloat(String(r.percentage)).toFixed(2)}%` : ''}
-                      </td>
-                      <td className='py-1.5 text-right font-medium text-xs'>
-                        {r.score_type === 'VP' ? parseFloat(String(r.vp ?? 0)).toFixed(2) : ''}
-                      </td>
-                      <td className='py-1.5 text-right font-medium text-xs'>
-                        {r.score_type === 'XIMP' ? parseFloat(String(r.ximp ?? 0)).toFixed(2) : ''}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-          {historyView === 'data' && sessionsSorted.length > itemsPerPage && (
-            <MyPaginationFooter
-              totalPages={Math.ceil(sessionsSorted.length / itemsPerPage)}
-              statecurrentPage={currentPage}
-              setStateCurrentPage={setCurrentPage}
-              rowsPerPage={itemsPerPage}
-              setRowsPerPage={v => { setItemsPerPage(v); setCurrentPage(1) }}
-            />
-          )}
-        </div>
-      )}
-
-      {/* Partners */}
-      {activeTab === 'partners' && (
-        <div className='rounded border border-gray-200 p-4'>
-          {results.length === 0
-            ? <div className='text-sm text-gray-400 py-4 text-center'>No results recorded yet</div>
-            : <PartnersTable results={results} playerId={playerId} />}
-        </div>
-      )}
     </div>
   )
+}
+
+//----------------------------------------------------------------------------------
+//  recentFormLines — the heading's recent-form lines, one per scoring type the player
+//  has played (summaries left out): the all-time average and the average of the latest
+//  RECENT_FORM_SESSIONS sessions (newest by date, then run id), as getRecentForm does
+//  Params: results — every result of the player
+//  Returns: the lines, in SCORING_TYPES order
+//----------------------------------------------------------------------------------
+function recentFormLines(results: ResultRow[]): string[] {
+  const lines = SCORING_TYPES.flatMap(score_type => {
+    const played = results
+      .filter(r => r.score_type === score_type && r.is_summary !== true)
+      .sort((a, b) => (a.date !== b.date ? (a.date > b.date ? -1 : 1) : b.run_id - a.run_id))
+    if (played.length === 0) return []
+    const values = played.map(resultScoreValue)
+    const recent = values.slice(0, RECENT_FORM_SESSIONS)
+    const allAvg = values.reduce((sum, v) => sum + v, 0) / values.length
+    const recentAvg = recent.reduce((sum, v) => sum + v, 0) / recent.length
+    const line = formatRecentForm(score_type, allAvg, recentAvg)
+    return [line]
+  })
+  return lines
 }

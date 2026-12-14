@@ -6,11 +6,12 @@
 //    a1/a2_group_total.
 //
 //    Parameters:
-//      request — query string: playersMin, partnersMin, score_type, group; player filters
+//      request — query string: playersMin, partnersMin, score_type, group, period ('all' |
+//                '12m', default 'all'); player filters
 //                name/player_nzb/grades/club_nzb (comma-separated club numbers)/tracked;
 //                partnership filters name1/name2/player_nzb1/player_nzb2/paid/partnerTracked;
 //                and per-tab pagination
-//                players*/partners* (Page / ItemsPerPage / TopN)
+//                players*/partners* (Page / ItemsPerPage)
 //
 //    Returns:
 //      JSON { players, playersTotalPages, playersTotalCount, playersGroupTotal,
@@ -21,12 +22,14 @@
 //    2026-12-12 — data dictionary names: ?scoring= → ?score_type=, ?nzb= → ?player_nzb=,
 //                 ?nzb1/2= → ?player_nzb1/2=, ?clubs= (names) → ?club_nzb= (numbers);
 //                 players rows carry pl_club_nzb + cl_club, partnership rows pl_player_nzb1/2
+//    2026-12-14 — ?period= (all time / last 12 months) reads a1_period / a2_period; the
+//                 playersTopN / partnersTopN params are removed (paging only)
 //==============================================================================================
 
 import { NextRequest, NextResponse } from 'next/server'
 import { table_query } from 'rs7-shared/table_query'
 import { write_logging } from 'rs7-shared/write_logging'
-import { SCORING_TYPES, ROWS_PER_PAGE } from '@/src/lib/constants'
+import { SCORING_TYPES, ROWS_PER_PAGE, STATS_PERIOD_ALL, STATS_PERIOD_RECENT } from '@/src/lib/constants'
 
 export async function GET(request: NextRequest) {
   const { searchParams } = request.nextUrl
@@ -35,6 +38,8 @@ export async function GET(request: NextRequest) {
   const scoreTypeParam = searchParams.get('score_type') ?? 'MP'
   const score_type = (SCORING_TYPES as readonly string[]).includes(scoreTypeParam) ? scoreTypeParam : 'MP'
   const group = searchParams.get('group') ?? 'C'
+  const periodParam = searchParams.get('period') ?? STATS_PERIOD_ALL
+  const period = periodParam === STATS_PERIOD_RECENT ? STATS_PERIOD_RECENT : STATS_PERIOD_ALL
 
   const name = searchParams.get('name')?.trim() ?? ''
   const player_nzb = searchParams.get('player_nzb')?.trim() ?? ''
@@ -51,7 +56,7 @@ export async function GET(request: NextRequest) {
 
   try {
     const playersConditions: string[] = ['a1_sessions >= $1']
-    const playersParams: (string | number)[] = [playersMin, group, score_type]
+    const playersParams: (string | number)[] = [playersMin, group, score_type, period]
     if (name) {
       playersParams.push(`%${name}%`)
       playersConditions.push(`pl_name ILIKE $${playersParams.length}`)
@@ -73,7 +78,7 @@ export async function GET(request: NextRequest) {
     const { limit: playersLimit, offset: playersOffset } = pageParams(searchParams, 'players')
 
     const partnersConditions: string[] = ['a2_sessions >= $1']
-    const partnersParams: (string | number)[] = [partnersMin, group, score_type]
+    const partnersParams: (string | number)[] = [partnersMin, group, score_type, period]
     if (name1) {
       partnersParams.push(`%${name1}%`)
       partnersConditions.push(`pl_name1 ILIKE $${partnersParams.length}`)
@@ -101,7 +106,7 @@ export async function GET(request: NextRequest) {
     const playersFrom = `
       FROM tpl_players
       LEFT JOIN tcl_clubs ON cl_club_nzb = pl_club_nzb
-      JOIN ta1_player_stats ON a1_plid = pl_plid AND a1_group = $2 AND a1_score_type = $3
+      JOIN ta1_player_stats ON a1_plid = pl_plid AND a1_group = $2 AND a1_score_type = $3 AND a1_period = $4
       WHERE ${playersWhere}
     `
     //
@@ -126,7 +131,7 @@ export async function GET(request: NextRequest) {
           CASE WHEN p1.pl_name <= p2.pl_name THEN p2.pl_tracked ELSE p1.pl_tracked END AS pl_tracked2,
           CASE WHEN p1.pl_name <= p2.pl_name THEN p2.pl_player_nzb ELSE p1.pl_player_nzb END AS pl_player_nzb2
         FROM tpa_partners
-        JOIN ta2_partner_stats ON a2_paid = pa_paid AND a2_group = $2 AND a2_score_type = $3
+        JOIN ta2_partner_stats ON a2_paid = pa_paid AND a2_group = $2 AND a2_score_type = $3 AND a2_period = $4
         JOIN tpl_players p1 ON p1.pl_plid = pa_plid1
         JOIN tpl_players p2 ON p2.pl_plid = pa_plid2
       ) t
@@ -197,15 +202,15 @@ export async function GET(request: NextRequest) {
       table_query({
         caller: 'rankings players/groupTotal',
         table: 'ta1_player_stats',
-        query: `SELECT a1_group_total FROM ta1_player_stats WHERE a1_group = $1 AND a1_score_type = $2 AND a1_group_total IS NOT NULL LIMIT 1`,
-        params: [group, score_type],
+        query: `SELECT a1_group_total FROM ta1_player_stats WHERE a1_group = $1 AND a1_score_type = $2 AND a1_period = $3 AND a1_group_total IS NOT NULL LIMIT 1`,
+        params: [group, score_type, period],
         skipCache: true
       }),
       table_query({
         caller: 'rankings partnerships/groupTotal',
         table: 'ta2_partner_stats',
-        query: `SELECT a2_group_total FROM ta2_partner_stats WHERE a2_group = $1 AND a2_score_type = $2 AND a2_group_total IS NOT NULL LIMIT 1`,
-        params: [group, score_type],
+        query: `SELECT a2_group_total FROM ta2_partner_stats WHERE a2_group = $1 AND a2_score_type = $2 AND a2_period = $3 AND a2_group_total IS NOT NULL LIMIT 1`,
+        params: [group, score_type, period],
         skipCache: true
       })
     ])
@@ -238,17 +243,16 @@ export async function GET(request: NextRequest) {
 }
 
 //----------------------------------------------------------------------------------
-//  pageParams — resolves page/itemsPerPage for one tab. A `topN` selection (e.g. "Top
-//  25") overrides itemsPerPage and forces a single page, matching the Rankings page's
-//  existing "Top N" concept — real page/itemsPerPage-based browsing otherwise applies.
+//  pageParams — resolves page/itemsPerPage for one tab into a LIMIT / OFFSET
+//  Params: searchParams — the request's query string; prefix — 'players' or 'partners'
+//  Returns: limit and offset for the tab's page
 //----------------------------------------------------------------------------------
 function pageParams(searchParams: URLSearchParams, prefix: string): { limit: number; offset: number } {
-  const topN            = parseInt(searchParams.get(`${prefix}TopN`) ?? '0', 10)
   const pageParsed       = parseInt(searchParams.get(`${prefix}Page`) ?? '1', 10)
   const itemsPerPageParsed = parseInt(searchParams.get(`${prefix}ItemsPerPage`) ?? String(ROWS_PER_PAGE), 10)
   const page         = Number.isFinite(pageParsed) && pageParsed > 0 ? pageParsed : 1
   const itemsPerPage = Number.isFinite(itemsPerPageParsed) && itemsPerPageParsed > 0 ? itemsPerPageParsed : ROWS_PER_PAGE
 
-  if (Number.isFinite(topN) && topN > 0) return { limit: topN, offset: 0 }
-  return { limit: itemsPerPage, offset: (page - 1) * itemsPerPage }
+  const limits = { limit: itemsPerPage, offset: (page - 1) * itemsPerPage }
+  return limits
 }

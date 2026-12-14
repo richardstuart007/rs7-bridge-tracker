@@ -6,6 +6,9 @@
 //
 //    Parameters:
 //      children — the routed page content
+//
+//  3) CHANGE HISTORY
+//    2026-12-14 — default tab title APP_TITLE; description no longer Auckland-only
 //==============================================================================================
 
 import type { Metadata } from 'next'
@@ -13,6 +16,7 @@ import { Geist, Geist_Mono } from 'next/font/google'
 import './globals.css'
 import { NuqsAdapter } from 'nuqs/adapters/next/app'
 import { DevLayoutHeader } from 'rs7-shared/DevLayoutHeader'
+import { APP_TITLE } from '@/src/lib/constants'
 
 const geistSans = Geist({
   variable: '--font-geist-sans',
@@ -25,8 +29,8 @@ const geistMono = Geist_Mono({
 })
 
 export const metadata: Metadata = {
-  title: 'Bridge Results Tracker',
-  description: 'Track Auckland Bridge Club session results and player performance'
+  title: APP_TITLE,
+  description: 'NZ bridge club results, player rankings and partnership history'
 }
 
 export default function RootLayout({

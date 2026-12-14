@@ -21,6 +21,7 @@
 //                 every session (the same rows as Player History) fetched partner by partner.
 //                 Filters, graph and CSV export removed (Player History has them). Parameter
 //                 `partners` replaced by `results`
+//    2026-12-14 — "Last played" as "Sat 12 Dec 2026"; rows use row-cell
 //==============================================================================================
 
 import { useState, useMemo } from 'react'
@@ -30,6 +31,7 @@ import { MyButton } from 'rs7-shared/MyButton'
 import { saveBackNav } from 'rs7-shared/useBackNav'
 import { BACK_KEY, ROWS_PER_PAGE, SCORING_TYPES } from '@/src/lib/constants'
 import { TableEmptyRow } from '@/src/ui/shared/TableEmptyRow'
+import { formatSessionDate } from '@/src/lib/formatSessionDate'
 import { ScoreTypeToggle, formatScoreValue, scoreTypeAvgLabel, mostPlayedScoreType } from '@/src/ui/shared/ScoreTypeSelects'
 
 type ResultRow = {
@@ -79,7 +81,7 @@ export default function PartnersTable({ results, playerId }: { results: ResultRo
     player_nzb:   p.partner_player_nzb || '—',
     sessions:     p.sessions,
     average:      formatScoreValue(score_type, p.score_avg),
-    last_date:    p.last_date.slice(0, 10)
+    last_date:    formatSessionDate(p.last_date)
   }))
   const arrow = sortDesc ? ' ▼' : ' ▲'
   const isEmpty = sorted.length === 0
@@ -112,11 +114,11 @@ export default function PartnersTable({ results, playerId }: { results: ResultRo
           {rows.map(r => (
             <tr key={r.partner_id} className='border-b border-gray-100 hover:bg-gray-50 cursor-pointer'
               onClick={() => openPartnership(r.partner_id)}>
-              <td className='py-1.5 font-medium text-blue-600'>{r.partner_name}</td>
-              <td className='py-1.5 text-right text-xs text-gray-500'>{r.player_nzb}</td>
-              <td className='py-1.5 text-right text-gray-600'>{r.sessions}</td>
-              <td className='py-1.5 text-right font-medium'>{r.average}</td>
-              <td className='py-1.5 text-right text-gray-600'>{r.last_date}</td>
+              <td className='row-cell font-medium text-blue-600'>{r.partner_name}</td>
+              <td className='row-cell text-right text-xs text-gray-500'>{r.player_nzb}</td>
+              <td className='row-cell text-right text-gray-600'>{r.sessions}</td>
+              <td className='row-cell text-right font-medium'>{r.average}</td>
+              <td className='row-cell text-right text-gray-600'>{r.last_date}</td>
             </tr>
           ))}
         </tbody>

@@ -39,10 +39,14 @@ Live from this repo since 2026-12-10 (first deployment: commit `4251252`).
 - **Crons (as they were):** the 12 daily jobs, 12:50–15:25 UTC (see "Cron" below). Only
   `scrape-akbc-day` (×2) and `scrape-tracked-batch` (×6) check `CRON_SECRET`; `start-run`,
   `partners`, `stats-player`, `stats-partner` don't (user decision 2026-12-10: left as is).
+- **CRON_SECRET removed 2026-12-14** from `.env.locallocal`, `.env.localprod` and Vercel (crons
+  are off). The `checkCronAuth` functions stay: with no secret set they let every call through.
+  Re-enabling crons means adding a new CRON_SECRET in Vercel as well as restoring `vercel.json`.
 - **Production env vars:** POSTGRES_URL, POSTGRES_DATABASE_LOCATION (`prod` — header badge),
-  NEXT_PUBLIC_APPENV_DBHANDLER (`VERCEL_PG`), NEXT_PUBLIC_APPENV_LOG_I, CRON_SECRET.
+  NEXT_PUBLIC_APPENV_DBHANDLER (`VERCEL_PG`), NEXT_PUBLIC_APPENV_LOG_I.
   NEXT_PUBLIC_APPENV_ISDEV is local-only (`true` in both env files; unset/false on Vercel —
-  `true` would open `/owner` and skip the CRON_SECRET check).
+  `true` would open `/owner`). It also shows the internal ID columns (Run ID on Player History
+  and Home → Sessions, partnership ID on Rankings) for local debugging.
   POSTGRES_USER/HOST/PASSWORD/DATABASE are read by nothing.
 - **`table_query` returns `{ ok, data, error }`** (since the nextjs-shared 2.1.84 TableResult
   migration, inherited by rs7-shared) — always unwrap `.data` before sending rows to the client.
@@ -70,8 +74,8 @@ Live from this repo since 2026-12-10 (first deployment: commit `4251252`).
 | `tse_sessions` | One row per session; `se_run_id` is the NZB run_id |
 | `tre_results` | One row per player per session; `re_score` holds the value regardless of scoring type — interpretation comes from the session's `tse_sessions.se_scoring` |
 | `tpa_partners` | Partnership rows; `pa_paid` is FK from `tre_results.re_paid` |
-| `ta1_player_stats` | Pre-computed player stats |
-| `ta2_partner_stats` | Pre-computed partner stats |
+| `ta1_player_stats` | Pre-computed player stats; `a1_period` = `'all'` or `'12m'` (last RANKING_RECENT_MONTHS months back from MAX(se_date)) |
+| `ta2_partner_stats` | Pre-computed partner stats; `a2_period` as `a1_period` |
 | `tcl_clubs`, `tgr_grades`, `trk_ranks`, `tet_event_types` | Lookup tables |
 
 ## Pipeline
@@ -85,8 +89,8 @@ completed step logs a row to `tpip_pipelinelog` (run_id, duration, input/output 
 2. Build Sessions /api/build/sessions-nzb → tse_sessions (from ts1_sessions)
 3. Build Results  /api/build/results-nzb  → tre_results, tpa_partners (from ts2_results)
 4. Build Partners /api/build/partners      → tpa_partners row count (status only, no new writes)
-5. Player Stats   /api/build/stats-player  → ta1_player_stats (all groups)
-6. Partner Stats  /api/build/stats-partner → ta2_partner_stats (all groups)
+5. Player Stats   /api/build/stats-player  → ta1_player_stats (all groups, both periods)
+6. Partner Stats  /api/build/stats-partner → ta2_partner_stats (all groups, both periods)
    (/api/build/stats = combined rebuildAllStats(), manual/localprod full run only)
 ```
 

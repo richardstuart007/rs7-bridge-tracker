@@ -34,6 +34,9 @@
 //                 Summary rows in session-day order, newest first; 1e "Re-check done days"
 //    2026-12-13 — rows 1e / 2e are BookmarkStepRow: Run saves the bookmark's settings
 //                 (tbm_bookmarks), "Copy bookmark" copies the one-time loader bookmark
+//    2026-12-14 — stats SQL previews and step text show the a1_period / a2_period ('all' /
+//                 '12m'); the saved To-date's localStorage key is rs7_br_pipeline_to_date
+//                 (was pipeline_to_date); table data rows use the row-cell height
 //==============================================================================================
 
 import { useState, useEffect, useRef, Fragment } from 'react'
@@ -53,14 +56,14 @@ import {
   refreshSessionsStatus, refreshResultsStatus, refreshPartnersStatus,
   type StepStatus
 } from '@/src/lib/actions/pipelineStatus'
-import { TOURNAMENT_GROUP_SQL_EXPR, AKBC_CLUB_NZB, NZB_ORIGIN, AKBC_BOOKMARKLET_MAX_DAYS, NZB_BOOKMARKLET_DELAY_MS, NZB_BOOKMARKLET_DELAY_MIN_MS, TRACKED_BOOKMARKLET_MAX_SESSIONS } from '@/src/lib/constants'
+import { TOURNAMENT_GROUP_SQL_EXPR, STATS_PERIOD_ALL, STATS_PERIOD_RECENT, RANKING_RECENT_MONTHS, SESSION_STORAGE_PREFIX, AKBC_CLUB_NZB, NZB_ORIGIN, AKBC_BOOKMARKLET_MAX_DAYS, NZB_BOOKMARKLET_DELAY_MS, NZB_BOOKMARKLET_DELAY_MIN_MS, TRACKED_BOOKMARKLET_MAX_SESSIONS } from '@/src/lib/constants'
 
 type StepResult = { data: Record<string, unknown> | null; error: string | null }
 
 //
 //  localStorage key the shared To-date is persisted under (owner dev tool, per-browser)
 //
-const PIPELINE_TO_DATE_STORAGE_KEY = 'pipeline_to_date'
+const PIPELINE_TO_DATE_STORAGE_KEY = `${SESSION_STORAGE_PREFIX}pipeline_to_date`
 
 type Tab = 'overview' | 'akbc' | 'tracked' | 'finish'
 
@@ -183,38 +186,41 @@ const GRP_EXPR_SQL = TOURNAMENT_GROUP_SQL_EXPR
 
 //----------------------------------------------------------------------------------------------
 //  playerStatsSql — the (abbreviated, display-only) ta1_player_stats upsert SQL for one group,
-//  shown in the step's SQL popover
+//  shown in the step's SQL popover. Run once per period: 'all', then '12m' with the extra
+//  se_date condition shown as a comment
 //----------------------------------------------------------------------------------------------
 function playerStatsSql(grp: string): string {
   const isAll = grp === 'all'
   return `INSERT INTO ta1_player_stats
-  (a1_plid, a1_group, a1_score_type, a1_sessions, a1_score_avg, a1_score_stddev)
-SELECT u.plid, ${isAll ? "'all'" : `'${grp}'`}, se_score_type, ...
+  (a1_plid, a1_group, a1_period, a1_score_type, a1_sessions, a1_score_avg, a1_score_stddev)
+SELECT u.plid, ${isAll ? "'all'" : `'${grp}'`}, '${STATS_PERIOD_ALL}' | '${STATS_PERIOD_RECENT}', se_score_type, ...
 FROM tre_results
 JOIN tse_sessions ON se_seid = re_seid
 JOIN tpa_partners ON pa_paid = re_paid
 CROSS JOIN LATERAL unnest(ARRAY[pa_plid1, pa_plid2]) AS u(plid)
 WHERE se_is_summary IS NOT TRUE
 ${isAll ? '' : `AND ${GRP_EXPR_SQL} = '${grp}'`}
+-- '${STATS_PERIOD_RECENT}' only: AND se_date > (SELECT MAX(se_date) FROM tse_sessions) - INTERVAL '${RANKING_RECENT_MONTHS} months'
 GROUP BY u.plid, se_score_type
-ON CONFLICT (a1_plid, a1_group, a1_score_type) DO UPDATE SET ...;`
+ON CONFLICT (a1_plid, a1_group, a1_period, a1_score_type) DO UPDATE SET ...;`
 }
 
 //----------------------------------------------------------------------------------------------
 //  partnerStatsSql — the (abbreviated, display-only) ta2_partner_stats upsert SQL for one
-//  group, shown in the step's SQL popover
+//  group, shown in the step's SQL popover. Run once per period, as playerStatsSql
 //----------------------------------------------------------------------------------------------
 function partnerStatsSql(grp: string): string {
   const isAll = grp === 'all'
   return `INSERT INTO ta2_partner_stats
-  (a2_paid, a2_group, a2_score_type, a2_sessions, a2_score_avg, a2_score_stddev)
-SELECT re_paid, ${isAll ? "'all'" : `'${grp}'`}, se_score_type, ...
+  (a2_paid, a2_group, a2_period, a2_score_type, a2_sessions, a2_score_avg, a2_score_stddev)
+SELECT re_paid, ${isAll ? "'all'" : `'${grp}'`}, '${STATS_PERIOD_ALL}' | '${STATS_PERIOD_RECENT}', se_score_type, ...
 FROM tre_results
 JOIN tse_sessions ON se_seid = re_seid
 WHERE se_is_summary IS NOT TRUE
 ${isAll ? '' : `AND ${GRP_EXPR_SQL} = '${grp}'`}
+-- '${STATS_PERIOD_RECENT}' only: AND se_date > (SELECT MAX(se_date) FROM tse_sessions) - INTERVAL '${RANKING_RECENT_MONTHS} months'
 GROUP BY re_paid, se_score_type
-ON CONFLICT (a2_paid, a2_group, a2_score_type) DO UPDATE SET ...;`
+ON CONFLICT (a2_paid, a2_group, a2_period, a2_score_type) DO UPDATE SET ...;`
 }
 
 const STATS_SUB_ROWS: { key: string; label: string; url: string; sql: string }[] = [
@@ -353,14 +359,14 @@ function JobsTable({ steps, runs }: { steps: number[]; runs: PipelineStatus[] })
   function dataCells(run: PipelineStatus | undefined) {
     return (
       <>
-        <td className='px-2 py-1 text-gray-500'>{run ? formatPipDate(run.pip_created) : '—'}</td>
-        <td className='px-2 py-1 text-gray-500'>{run ? formatPipToDate(run.pip_to_date) : '—'}</td>
-        <td className='px-2 py-1 text-gray-500'>{run ? run.pip_input_table : '—'}</td>
-        <td className='px-2 py-1 text-right'>{run ? run.pip_input_recs.toLocaleString() : '—'}</td>
-        <td className='px-2 py-1 text-gray-500'>{run ? run.pip_output_table : '—'}</td>
-        <td className='px-2 py-1 text-right'>{run ? run.pip_output_recs.toLocaleString() : '—'}</td>
-        <td className='px-2 py-1 text-right'>{run ? Math.round(run.pip_duration_ms / 1000).toLocaleString() : '—'}</td>
-        <td className='px-2 py-1 text-center'><StatusBadge complete={run ? true : null} /></td>
+        <td className='px-2 row-cell text-gray-500'>{run ? formatPipDate(run.pip_created) : '—'}</td>
+        <td className='px-2 row-cell text-gray-500'>{run ? formatPipToDate(run.pip_to_date) : '—'}</td>
+        <td className='px-2 row-cell text-gray-500'>{run ? run.pip_input_table : '—'}</td>
+        <td className='px-2 row-cell text-right'>{run ? run.pip_input_recs.toLocaleString() : '—'}</td>
+        <td className='px-2 row-cell text-gray-500'>{run ? run.pip_output_table : '—'}</td>
+        <td className='px-2 row-cell text-right'>{run ? run.pip_output_recs.toLocaleString() : '—'}</td>
+        <td className='px-2 row-cell text-right'>{run ? Math.round(run.pip_duration_ms / 1000).toLocaleString() : '—'}</td>
+        <td className='px-2 row-cell text-center'><StatusBadge complete={run ? true : null} /></td>
       </>
     )
   }
@@ -392,9 +398,9 @@ function JobsTable({ steps, runs }: { steps: number[]; runs: PipelineStatus[] })
               const run = runs.find(r => r.pip_step === step && r.pip_sub_step === null && r.pip_sub_sub === null)
               return (
                 <tr key={step} className='border-t border-gray-100 font-bold'>
-                  <td className='px-2 py-1 text-center text-gray-800'>{step}</td>
-                  <td className='px-2 py-1 text-center text-gray-500'>—</td>
-                  <td className='px-2 py-1 text-gray-800'>{STEP_LABELS[step]}</td>
+                  <td className='px-2 row-cell text-center text-gray-800'>{step}</td>
+                  <td className='px-2 row-cell text-center text-gray-500'>—</td>
+                  <td className='px-2 row-cell text-gray-800'>{STEP_LABELS[step]}</td>
                   {dataCells(run)}
                 </tr>
               )
@@ -412,13 +418,13 @@ function JobsTable({ steps, runs }: { steps: number[]; runs: PipelineStatus[] })
             return (
               <Fragment key={step}>
                 <tr className='border-t border-gray-100 font-bold'>
-                  <td className='px-2 py-1 text-center text-gray-800'>{step}</td>
-                  <td className='px-2 py-1' colSpan={10}>{STEP_LABELS[step]}</td>
+                  <td className='px-2 row-cell text-center text-gray-800'>{step}</td>
+                  <td className='px-2 row-cell' colSpan={10}>{STEP_LABELS[step]}</td>
                 </tr>
                 {subRuns.length === 0 && (
                   <tr className='border-t border-gray-50'>
-                    <td className='px-2 py-1'></td>
-                    <td className='px-2 py-1 pl-4 text-gray-400' colSpan={10}>— not run —</td>
+                    <td className='px-2 row-cell'></td>
+                    <td className='px-2 row-cell pl-4 text-gray-400' colSpan={10}>— not run —</td>
                   </tr>
                 )}
                 {subRuns.map(run => {
@@ -436,8 +442,8 @@ function JobsTable({ steps, runs }: { steps: number[]; runs: PipelineStatus[] })
                   return (
                     <Fragment key={key}>
                       <tr className='border-t border-gray-50'>
-                        <td className='px-2 py-1 text-center text-gray-400'>{step}</td>
-                        <td className='px-2 py-1 text-center text-gray-700'>
+                        <td className='px-2 row-cell text-center text-gray-400'>{step}</td>
+                        <td className='px-2 row-cell text-center text-gray-700'>
                           {childRuns.length > 0 && (
                             <MyButton type='button' onClick={() => setExpandedSubs(p => ({ ...p, [key]: !isOpen }))}
                               overrideClass='inline-flex h-auto md:h-auto px-0 md:px-0 mr-1 text-xs text-gray-500 hover:text-gray-700 bg-transparent hover:bg-transparent'>
@@ -446,24 +452,24 @@ function JobsTable({ steps, runs }: { steps: number[]; runs: PipelineStatus[] })
                           )}
                           {subLabel}
                         </td>
-                        <td className='px-2 py-1 pl-4 text-gray-800'>
+                        <td className='px-2 row-cell pl-4 text-gray-800'>
                           {run.pip_step_name}{childRuns.length > 0 ? ` (${childRuns.length} players)` : ''}
                         </td>
                         {dataCells(run)}
                       </tr>
                       {isOpen && childRuns.map(child => (
                         <tr key={child.pip_sub_sub} className='border-t border-gray-50 bg-gray-50'>
-                          <td className='px-2 py-1 text-center text-gray-300'>{step}</td>
-                          <td className='px-2 py-1 text-center text-gray-400'>{run.pip_batch}·{child.pip_sub_sub}</td>
-                          <td className='px-2 py-1 pl-8 text-gray-600'>{child.pip_step_name}</td>
-                          <td className='px-2 py-1 text-gray-500'>{formatPipDate(child.pip_created)}</td>
-                          <td className='px-2 py-1 text-gray-300'>—</td>
-                          <td className='px-2 py-1 text-gray-300'>—</td>
-                          <td className='px-2 py-1 text-gray-300'>—</td>
-                          <td className='px-2 py-1 text-gray-300'>—</td>
-                          <td className='px-2 py-1 text-right'>{child.pip_output_recs.toLocaleString()}</td>
-                          <td className='px-2 py-1 text-right'>{Math.round(child.pip_duration_ms / 1000).toLocaleString()}</td>
-                          <td className='px-2 py-1 text-center'><StatusBadge complete={true} /></td>
+                          <td className='px-2 row-cell text-center text-gray-300'>{step}</td>
+                          <td className='px-2 row-cell text-center text-gray-400'>{run.pip_batch}·{child.pip_sub_sub}</td>
+                          <td className='px-2 row-cell pl-8 text-gray-600'>{child.pip_step_name}</td>
+                          <td className='px-2 row-cell text-gray-500'>{formatPipDate(child.pip_created)}</td>
+                          <td className='px-2 row-cell text-gray-300'>—</td>
+                          <td className='px-2 row-cell text-gray-300'>—</td>
+                          <td className='px-2 row-cell text-gray-300'>—</td>
+                          <td className='px-2 row-cell text-gray-300'>—</td>
+                          <td className='px-2 row-cell text-right'>{child.pip_output_recs.toLocaleString()}</td>
+                          <td className='px-2 row-cell text-right'>{Math.round(child.pip_duration_ms / 1000).toLocaleString()}</td>
+                          <td className='px-2 row-cell text-center'><StatusBadge complete={true} /></td>
                         </tr>
                       ))}
                     </Fragment>
@@ -540,11 +546,11 @@ function AkbcDaysTable({ refreshKey }: { refreshKey: number }) {
           <tbody>
             {dayRows.map(row => (
               <tr key={row.day} className={row.rowClass}>
-                <td className='px-2 py-1 text-gray-800'>{row.day}</td>
-                <td className='px-2 py-1 text-gray-500'>{row.day_of_week}</td>
-                <td className='px-2 py-1 text-right'>{row.sessions}</td>
-                <td className='px-2 py-1 text-gray-500'>{row.searchedText}</td>
-                <td className='px-2 py-1 text-center'><StatusBadge complete={row.isSearched} /></td>
+                <td className='px-2 row-cell text-gray-800'>{row.day}</td>
+                <td className='px-2 row-cell text-gray-500'>{row.day_of_week}</td>
+                <td className='px-2 row-cell text-right'>{row.sessions}</td>
+                <td className='px-2 row-cell text-gray-500'>{row.searchedText}</td>
+                <td className='px-2 row-cell text-center'><StatusBadge complete={row.isSearched} /></td>
               </tr>
             ))}
           </tbody>
@@ -627,7 +633,7 @@ function PipelineSummary({ title, refreshKey, steps }: { title: string; refreshK
 //  doesn't populate. One definition so the em-dash styling can't drift between rows.
 //----------------------------------------------------------------------------------------------
 function dashCell() {
-  return <td className='py-1 pr-2 text-gray-300'>—</td>
+  return <td className='row-cell pr-2 text-gray-300'>—</td>
 }
 
 //----------------------------------------------------------------------------------------------
@@ -654,13 +660,13 @@ function StepRow({
 }) {
   return (
     <tr className={`border-t ${indent ? 'border-gray-50' : 'border-gray-100'}`}>
-      <td className={`py-1 pr-2 text-xs ${indent ? '' : 'font-bold'}`}>{num}</td>
-      <td className={`py-1 pr-2 text-xs ${indent ? 'pl-4 text-gray-600' : 'font-bold'}`}>{label}{extra}</td>
-      {help ? <td className='py-1 pr-2'>{help}</td> : dashCell()}
-      {processed !== undefined ? <td className='py-1 pr-2 text-gray-600'>{processed}</td> : dashCell()}
-      {sql ? <td className='py-1 pr-2'>{sql}</td> : dashCell()}
+      <td className={`row-cell pr-2 text-xs ${indent ? '' : 'font-bold'}`}>{num}</td>
+      <td className={`row-cell pr-2 text-xs ${indent ? 'pl-4 text-gray-600' : 'font-bold'}`}>{label}{extra}</td>
+      {help ? <td className='row-cell pr-2'>{help}</td> : dashCell()}
+      {processed !== undefined ? <td className='row-cell pr-2 text-gray-600'>{processed}</td> : dashCell()}
+      {sql ? <td className='row-cell pr-2'>{sql}</td> : dashCell()}
       {refresh
-        ? <td className='py-1 pr-2'>
+        ? <td className='row-cell pr-2'>
             <MyButton onClick={refresh.onClick} disabled={refresh.loading}
               overrideClass='h-auto md:h-auto bg-transparent hover:bg-transparent text-blue-600 hover:text-blue-800 border border-blue-300 px-1.5 py-0.5 leading-none'>
               {refresh.loading ? '…' : '↻'}
@@ -668,18 +674,18 @@ function StepRow({
           </td>
         : dashCell()}
       {remaining !== undefined
-        ? <td className='py-1 pr-2 text-gray-600'><strong className='text-gray-800'>{remaining}</strong></td>
+        ? <td className='row-cell pr-2 text-gray-600'><strong className='text-gray-800'>{remaining}</strong></td>
         : dashCell()}
-      {statusNode !== undefined ? <td className='py-1 pr-2'>{statusNode}</td> : dashCell()}
-      <td className='py-1 pr-2'>{error && <p className='text-xs text-red-600'>{error}</p>}</td>
+      {statusNode !== undefined ? <td className='row-cell pr-2'>{statusNode}</td> : dashCell()}
+      <td className='row-cell pr-2'>{error && <p className='text-xs text-red-600'>{error}</p>}</td>
       {run
-        ? <td className='py-1'>
+        ? <td className='row-cell'>
             <MyButton onClick={run.onClick} disabled={run.disabled}
               overrideClass={`h-auto md:h-auto px-1.5 py-0.5 leading-none ${indent ? 'text-xs ' : ''}${run.active ? 'bg-orange-300 hover:bg-orange-300' : ''}`}>
               {run.active ? 'Running...' : 'Run'}
             </MyButton>
           </td>
-        : <td className='py-1'></td>}
+        : <td className='row-cell'></td>}
     </tr>
   )
 }
@@ -1332,7 +1338,7 @@ export default function PipelineTable() {
           help={<MyHelpStep
             title='4. Player Stats'
             input={['tre_results joined to tse_sessions/tpa_partners']}
-            processing="Upserts ta1_player_stats — MP/VP session counts, averages and standard deviations per player, per tournament group (A/B/C, from the last character of se_tournament) plus a combined 'all' group. Logged as sub-steps 4a–4d. Full recompute every run — no incremental backlog, so no Remaining count. The Run button here calls /api/build/stats-player (step 4 only); step 5 Partner Stats is its own route/Run button. The 4a–4d rows below re-run a single group for manual correction."
+            processing="Upserts ta1_player_stats — MP/VP session counts, averages and standard deviations per player, per tournament group (A/B/C, from the last character of se_tournament) plus a combined 'all' group, each for all time and for the last 12 months up to the newest session (a1_period 'all' / '12m'). Logged as sub-steps 4a–4d. Full recompute every run — no incremental backlog, so no Remaining count. The Run button here calls /api/build/stats-player (step 4 only); step 5 Partner Stats is its own route/Run button. The 4a–4d rows below re-run a single group for manual correction."
             output={['ta1_player_stats — one row per player per group']}
             consumers={['Player profile page — group stats display', 'Rankings page — per-group averages']}
           />}
@@ -1356,7 +1362,7 @@ export default function PipelineTable() {
           help={<MyHelpStep
             title='5. Partner Stats'
             input={['tre_results joined to tse_sessions']}
-            processing="Upserts ta2_partner_stats — the same per-group MP/VP session counts / averages / stddev, per partnership. Logged as sub-steps 5a–5d. The Run button here calls /api/build/stats-partner (step 5 only), a separate route/schedule from step 4 Player Stats; the 5a–5d rows re-run one group for manual correction."
+            processing="Upserts ta2_partner_stats — the same per-group MP/VP session counts / averages / stddev, per partnership, for all time and the last 12 months (a2_period). Logged as sub-steps 5a–5d. The Run button here calls /api/build/stats-partner (step 5 only), a separate route/schedule from step 4 Player Stats; the 5a–5d rows re-run one group for manual correction."
             output={['ta2_partner_stats — one row per partnership per group']}
             consumers={['Player profile page — partnership stats', 'Partners / Rankings pages — per-group averages']}
           />}

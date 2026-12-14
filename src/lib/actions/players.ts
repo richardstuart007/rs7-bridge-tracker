@@ -7,7 +7,7 @@ import { table_count } from 'rs7-shared/table_count'
 import { table_upsert } from 'rs7-shared/table_upsert'
 import { table_query } from 'rs7-shared/table_query'
 import { write_logging } from 'rs7-shared/write_logging'
-import { PLAYER_SEARCH_LIMIT, PLAYER_SEARCH_ALL_LIMIT, ARCHIVE_CLUB_NZB } from '@/src/lib/constants'
+import { PLAYER_SEARCH_LIMIT, PLAYER_SEARCH_ALL_LIMIT, ARCHIVE_CLUB_NZB, STATS_PERIOD_ALL, RECENT_FORM_SESSIONS } from '@/src/lib/constants'
 import { getClubNzbByLabel, matchClubNzb } from '@/src/lib/clubs'
 
 const PLAYERS_TABLE = 'tpl_players'
@@ -191,7 +191,7 @@ export async function getPlayerCounts(): Promise<{ withNumber: number; withoutNu
 
 //----------------------------------------------------------------------------------
 //  getPlayerAllGroupStats — every group/scoring stats row (A/B/C/all × MP/VP/XIMP)
-//  for a player from ta1_player_stats, ordered by group then scoring;
+//  for a player from ta1_player_stats (all-time period), ordered by group then scoring;
 //  avg_rank/group_total/pct_rank are precomputed by statsCompute.ts during the
 //  "Update Stats" pipeline step, not recalculated here
 //----------------------------------------------------------------------------------
@@ -203,10 +203,10 @@ export async function getPlayerAllGroupStats(plid: number) {
       SELECT a1_group, a1_score_type, a1_sessions, a1_score_avg, a1_score_stddev,
              a1_pct_rank, a1_avg_rank, a1_group_total
       FROM ta1_player_stats
-      WHERE a1_plid = $1
+      WHERE a1_plid = $1 AND a1_period = $2
       ORDER BY a1_group, a1_score_type
     `,
-    params: [plid]
+    params: [plid, STATS_PERIOD_ALL]
   })
   if (!result.ok) {
     write_logging({ lg_functionname: 'getPlayerAllGroupStats', lg_caller: 'getPlayerAllGroupStats', lg_msg: 'Failed to fetch player group stats: ' + result.error, lg_severity: 'E' })
@@ -362,8 +362,8 @@ export async function getPartnerStats(plid1: number, plid2: number) {
               WHERE (pa_plid1 = $1 AND pa_plid2 = $2)
                  OR (pa_plid1 = $2 AND pa_plid2 = $1)
             )
-            AND a2_group = 'all'`,
-    params: [plid1, plid2]
+            AND a2_group = 'all' AND a2_period = $3`,
+    params: [plid1, plid2, STATS_PERIOD_ALL]
   })
   if (!result.ok) {
     write_logging({ lg_functionname: 'getPartnerStats', lg_caller: 'getPartnerStats', lg_msg: 'Failed to fetch partner stats: ' + result.error, lg_severity: 'E' })
@@ -375,4 +375,56 @@ export async function getPartnerStats(plid1: number, plid2: number) {
     a2_score_avg:      number
     a2_score_stddev:   number | null
   }[]
+}
+
+export type RecentFormRow = {
+  pl_plid:          number
+  se_score_type:    string
+  score_avg:        number
+  recent_score_avg: number
+}
+
+//----------------------------------------------------------------------------------
+//  getRecentForm — for each given player and scoring type: the all-time average and the
+//  average of their latest RECENT_FORM_SESSIONS sessions (summaries left out, newest by
+//  se_date then se_run_id). Worked out from tre_results, the same way the player page
+//  works it out from the results it loads. Used by the home page's My players list
+//  Params: plids — the players' pl_plid values
+//  Returns: one RecentFormRow per player and scoring type played; [] on failure or no plids
+//----------------------------------------------------------------------------------
+export async function getRecentForm(plids: number[]): Promise<RecentFormRow[]> {
+  if (plids.length === 0) return []
+  //
+  //  One placeholder per player ($2, $3, ...); $1 is RECENT_FORM_SESSIONS
+  //
+  const plidList = plids.map((_, i) => `$${i + 2}`).join(', ')
+  const result = await table_query({
+    caller: 'getRecentForm',
+    table: 'tre_results',
+    query: `
+      WITH played AS (
+        SELECT u.plid AS pl_plid, se_score_type, re_score_value,
+               ROW_NUMBER() OVER (PARTITION BY u.plid, se_score_type ORDER BY se_date DESC, se_run_id DESC) AS recent_order
+        FROM tre_results
+        JOIN tse_sessions ON se_seid = re_seid
+        JOIN tpa_partners ON pa_paid = re_paid
+        CROSS JOIN LATERAL unnest(ARRAY[pa_plid1, pa_plid2]) AS u(plid)
+        WHERE se_is_summary IS NOT TRUE
+          AND (pa_plid1 IN (${plidList}) OR pa_plid2 IN (${plidList}))
+          AND u.plid IN (${plidList})
+      )
+      SELECT pl_plid, se_score_type,
+             ROUND(AVG(re_score_value)::numeric, 2) AS score_avg,
+             ROUND((AVG(re_score_value) FILTER (WHERE recent_order <= $1))::numeric, 2) AS recent_score_avg
+      FROM played
+      GROUP BY pl_plid, se_score_type
+    `,
+    params: [RECENT_FORM_SESSIONS, ...plids]
+  })
+  if (!result.ok) {
+    write_logging({ lg_functionname: 'getRecentForm', lg_caller: 'getRecentForm', lg_msg: 'Failed to fetch recent form for My players: ' + result.error, lg_severity: 'E' })
+    return []
+  }
+  const rows = result.data as RecentFormRow[]
+  return rows
 }

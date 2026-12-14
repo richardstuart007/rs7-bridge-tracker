@@ -6,6 +6,7 @@ export interface Datasets {
   backgroundColor?: string | string[]
   borderColor?: string | string[]
   borderDash?: number[]
+  borderWidth?: number      // line thickness; MyLineChart defaults to 1
   tension?: number
   tooltipData?: string[]
 }

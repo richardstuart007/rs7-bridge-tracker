@@ -5,11 +5,19 @@
 //    PerformanceChart — a player's results-over-time line chart, one series per partner
 //    (rolling-averaged by a selectable window), for a single scoring type. Partners are
 //    ordered best-average first; the top CHART_TOP_N_PRESELECTED are pre-selected. Clickable
-//    points/legend navigate to the session / partner page; the current view exports to CSV.
+//    points/legend navigate to the session / partner page. On the player page a thick dark
+//    "All partners" line runs through every session (overall form), with its own chip.
 //
 //    Parameters:
-//      results — the player's result rows (all scoring types; filtered here)
-//      scoring — which scoring type to chart (MP / VP / XIMP)
+//      results          — the player's result rows (all scoring types; filtered here)
+//      score_type       — which scoring type to chart (MP / VP / XIMP)
+//      showAllPartners  — true to add the "All partners" line (player page); false on the
+//                         partnership page, where it would equal the one partner line
+//
+//  3) CHANGE HISTORY
+//    2026-12-14 — "All partners" line (ticked at the start, own chip); Smooth starts at
+//                 RECENT_FORM_SESSIONS, choices from CHART_SMOOTHING_OPTIONS; the chart's own
+//                 Export CSV removed (the page's "Export all data" replaces it)
 //==============================================================================================
 
 import { useMemo, useState, useEffect, useRef } from 'react'
@@ -19,7 +27,7 @@ import { GraphStructure, Datasets } from '@/src/ui/graphs/graph_types'
 import { MyButton } from 'rs7-shared/MyButton'
 import MySelect from 'rs7-shared/MySelect'
 import { saveBackNav } from 'rs7-shared/useBackNav'
-import { BACK_KEY, CHART_TOP_N_PRESELECTED, SCORING_TYPES } from '@/src/lib/constants'
+import { BACK_KEY, CHART_TOP_N_PRESELECTED, SCORING_TYPES, RECENT_FORM_SESSIONS, CHART_SMOOTHING_OPTIONS } from '@/src/lib/constants'
 
 interface ResultRow {
   session_id:   number
@@ -38,6 +46,7 @@ interface ResultRow {
 interface Props {
   results: ResultRow[]
   score_type: (typeof SCORING_TYPES)[number]
+  showAllPartners?: boolean
 }
 
 const PARTNER_COLORS = [
@@ -46,6 +55,17 @@ const PARTNER_COLORS = [
   'rgba(201, 203, 207, 1)', 'rgba(0, 163, 108, 1)',   'rgba(220, 80, 50, 1)',
   'rgba(100, 100, 200, 1)',
 ]
+
+//
+//  The "All partners" line: thick and dark, so it stands out from the partner lines
+//
+const ALL_PARTNERS_COLOR = 'rgba(31, 41, 55, 1)'
+const ALL_PARTNERS_WIDTH = 3
+
+//
+//  Smooth dropdown choices, from CHART_SMOOTHING_OPTIONS (0 = Off)
+//
+const SMOOTHING_CHOICES = CHART_SMOOTHING_OPTIONS.map(n => ({ value: n, label: n === 0 ? 'Off' : `${n} sessions` }))
 
 //----------------------------------------------------------------------------------
 //  rollingAvg — trailing moving average of `values` over a `window`-wide trailing
@@ -65,19 +85,12 @@ function fmtDate(iso: string): string {
   return new Date(iso).toLocaleDateString('en-NZ', { month: 'short', year: '2-digit' })
 }
 
-//----------------------------------------------------------------------------------
-//  escCsv — a CSV field, double-quote-escaped and quoted when it contains a comma,
-//  quote, or newline
-//----------------------------------------------------------------------------------
-function escCsv(v: string | number | null | undefined) {
-  const s = String(v ?? '')
-  return s.includes(',') || s.includes('"') || s.includes('\n') ? `"${s.replace(/"/g, '""')}"` : s
-}
-
-export default function PerformanceChart({ results, score_type }: Props) {
+export default function PerformanceChart({ results, score_type, showAllPartners = false }: Props) {
   const router = useRouter()
-  const [smoothing,   setSmoothing]   = useState(10)
+  const [smoothing,   setSmoothing]   = useState(RECENT_FORM_SESSIONS)
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
+  const [showAll,     setShowAll]     = useState(true)
+  const allLineOn = showAllPartners && showAll
   const initialised = useRef(false)
 
   const sorted = useMemo(() =>
@@ -130,7 +143,7 @@ export default function PerformanceChart({ results, score_type }: Props) {
   const unit = score_type === 'MP' ? '%' : ''
 
   const graphData: GraphStructure = useMemo(() => {
-    if (sorted.length === 0 || selectedIds.size === 0) return { labels: [], datasets: [] }
+    if (sorted.length === 0 || (selectedIds.size === 0 && !allLineOn)) return { labels: [], datasets: [] }
     const sessionIndex = new Map(sorted.map((r, i) => [r.session_id, i]))
     const labels = sorted.map(r => fmtDate(r.date))
     const datasets: Datasets[] = partnerOrder
@@ -158,47 +171,33 @@ export default function PerformanceChart({ results, score_type }: Props) {
           borderColor: meta.color, tension: 0.2, tooltipData: tips,
         }
       })
-    return { labels, datasets }
-  }, [sorted, smoothing, score_type, selectedIds, partnerOrder, partnerMeta])
+    //
+    //  "All partners" goes last, so it is drawn on top and the partner lines keep legend
+    //  positions 0..n-1 (the legend click looks partners up by position)
+    //
+    if (allLineOn) {
+      const raw  = sorted.map(valueOf)
+      const vals = smoothing > 0 ? rollingAvg(raw, smoothing) : raw
+      datasets.push({
+        label: 'All partners',
+        data: vals,
+        keys: sorted.map(r => r.session_id),
+        keyType: 'seid',
+        borderColor: ALL_PARTNERS_COLOR, borderWidth: ALL_PARTNERS_WIDTH, tension: 0.2,
+        tooltipData: sorted.map((r, i) => smoothing > 0
+          ? `${r.date.slice(0, 10)} · ${r.day_of_week} · ${r.partner_name} · actual: ${raw[i].toFixed(dp)}${unit}`
+          : `${r.date.slice(0, 10)} · ${r.day_of_week} · ${r.partner_name}`),
+      })
+    }
+    const graph = { labels, datasets }
+    return graph
+  }, [sorted, smoothing, score_type, selectedIds, partnerOrder, partnerMeta, allLineOn])
 
   const overallAvg = sorted.length > 0
     ? parseFloat((sorted.reduce((s, r) => s + valueOf(r), 0) / sorted.length).toFixed(dp))
     : null
 
   const visibleOrder = partnerOrder.filter(id => selectedIds.has(id))
-
-  //--------------------------------------------------------------------------------------------
-  //  exportCSV — builds and downloads a CSV of the currently-visible partners' rows (date, day,
-  //  session id, partner, actual, smoothed value)
-  //--------------------------------------------------------------------------------------------
-  function exportCSV() {
-    const smoothLabel = smoothing > 0 ? `Smooth_${smoothing}` : 'Score'
-    const header = ['Date', 'Day', 'Session_ID', 'Partner', 'Actual', smoothLabel].join(',')
-    const rows: string[] = []
-
-    visibleOrder.forEach(partnerId => {
-      const meta = partnerMeta.get(partnerId)!
-      const partnerRows = sorted.filter(r => r.partner_id === partnerId)
-      const raw  = partnerRows.map(valueOf)
-      const vals = smoothing > 0 ? rollingAvg(raw, smoothing) : raw
-      partnerRows.forEach((r, i) => {
-        rows.push([
-          r.date.slice(0, 10),
-          r.day_of_week,
-          r.session_id,
-          meta.name,
-          raw[i].toFixed(dp),
-          vals[i].toFixed(dp),
-        ].map(escCsv).join(','))
-      })
-    })
-
-    const csv = [header, ...rows].join('\n')
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }))
-    const a = document.createElement('a')
-    a.href = url; a.download = `performance_${score_type}.csv`
-    a.click(); URL.revokeObjectURL(url)
-  }
 
   //--------------------------------------------------------------------------------------------
   //  toggleId — adds/removes one partner id from the on-graph selection
@@ -221,6 +220,11 @@ export default function PerformanceChart({ results, score_type }: Props) {
     const text = `${meta.name} (${meta.avg.toFixed(dp)}${unit})`
     return { id, cls, style, text }
   })
+  const allChipCls = `h-auto md:h-auto px-1.5 md:px-1.5 py-0.5 rounded text-xs border font-semibold transition-colors ${showAll ? 'text-white border-transparent hover:bg-transparent' : 'border-gray-300 text-gray-500 bg-white hover:bg-gray-50'}`
+  const allChipStyle = showAll ? { backgroundColor: ALL_PARTNERS_COLOR } : {}
+  const allChipText = overallAvg !== null ? `All partners (${overallAvg.toFixed(dp)}${unit})` : 'All partners'
+  const showChips = partnerOrder.length > 0
+  const nothingSelected = selectedIds.size === 0 && !allLineOn
 
   return (
     <div className='space-y-3'>
@@ -230,26 +234,23 @@ export default function PerformanceChart({ results, score_type }: Props) {
           <span className='text-sm text-gray-500'>avg <span className='font-medium text-gray-700'>{overallAvg}{score_type === 'MP' ? '%' : 'pts'}</span></span>
         )}
         <div className='flex items-center gap-1.5 ml-auto'>
-          <MyButton onClick={exportCSV} disabled={sorted.length === 0 || selectedIds.size === 0}
-            overrideClass='text-xs rounded border border-gray-300 bg-white px-2 py-0.5 hover:bg-gray-50 disabled:opacity-50 text-gray-700 h-auto md:h-auto'>
-            Export CSV
-          </MyButton>
           <label className='text-xs text-gray-500'>Smooth</label>
           <MySelect value={smoothing} onChange={e => setSmoothing(parseInt(e.target.value, 10))}
             overrideClass='rounded border border-gray-300 px-2 py-0.5 text-xs h-auto md:h-auto w-auto'>
-            <option value={0}>Off</option>
-            <option value={5}>5 sessions</option>
-            <option value={10}>10 sessions</option>
-            <option value={20}>20 sessions</option>
-            <option value={50}>50 sessions</option>
+            {SMOOTHING_CHOICES.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
           </MySelect>
         </div>
       </div>
 
       {/* Partner chips — click to toggle */}
-      {partnerOrder.length > 0 && (
+      {showChips && (
         <div className='flex flex-wrap items-center gap-1.5'>
           <span className='text-xs text-gray-500 font-medium whitespace-nowrap'>Show on graph:</span>
+          {showAllPartners && (
+            <MyButton onClick={() => setShowAll(!showAll)} overrideClass={allChipCls} style={allChipStyle}>
+              {allChipText}
+            </MyButton>
+          )}
           {partnerChips.map(chip => (
             <MyButton key={chip.id} onClick={() => toggleId(chip.id)}
               overrideClass={chip.cls} style={chip.style}>
@@ -261,7 +262,7 @@ export default function PerformanceChart({ results, score_type }: Props) {
 
       {sorted.length === 0 ? (
         <div className='flex items-center justify-center h-48 text-gray-400 text-sm'>No {score_type} results</div>
-      ) : selectedIds.size === 0 ? (
+      ) : nothingSelected ? (
         <div className='flex items-center justify-center h-48 text-gray-400 text-sm'>No partners selected</div>
       ) : (
         <div className='h-[576px]'>

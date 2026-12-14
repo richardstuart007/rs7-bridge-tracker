@@ -20,6 +20,9 @@
 //                 the club column shows cl_club; data dictionary names (player_nzb, score_type)
 //    2026-12-13 — Home tab added and opened first; the other tabs load on first opening; the
 //                 Tracked column and filter became the My players star
+//    2026-12-14 — heading APP_TITLE with "Results up to"; tabs via AppTab; Players: shared
+//                 page sizes, "Excl. 0" → "Members only"; Sessions: Run ID only when ISDEV,
+//                 "Tournament" / "Event" headings, dates "12 Dec 2026"; row-cell rows
 //==============================================================================================
 
 import { useState, useEffect, useRef } from 'react'
@@ -41,14 +44,16 @@ import {
   WIDTH_DAY_OF_WEEK, WIDTH_TOURNAMENT_TYPE, WIDTH_TOURNAMENT_NAME,
   WIDTH_NZB, WIDTH_RANK, WIDTH_GRADE, WIDTH_CLUB, WIDTH_RATING_MIN, WIDTH_A_POINTS_MIN,
   WIDTH_SESSIONS_MIN, WIDTH_MY_PLAYER, WIDTH_NAME, WIDTH_DATE, WIDTH_IS_SUMMARY, WIDTH_SCORING, WIDTH_RUN_ID,
-  SCORING_TYPES, SUMMARY_TYPES, DAYS_OF_WEEK, SESSION_STORAGE_PREFIX
+  SCORING_TYPES, SUMMARY_TYPES, DAYS_OF_WEEK, SESSION_STORAGE_PREFIX, APP_TITLE
 } from '@/src/lib/constants'
 import MyPaginationFooter from 'rs7-shared/MyPaginationFooter'
 import { MyHelpField } from 'rs7-shared/MyHelpField'
 import { MyButton } from 'rs7-shared/MyButton'
 import { MyToggle } from 'rs7-shared/MyToggle'
 import { MyInput } from 'rs7-shared/MyInput'
-import { MyTab } from 'rs7-shared/MyTab'
+import { AppTab } from '@/src/ui/shared/AppTab'
+import { ResultsUpTo } from '@/src/ui/shared/AppHeader'
+import { formatSessionDate } from '@/src/lib/formatSessionDate'
 import { useTabQueryState } from 'rs7-shared/useTabQueryState'
 import RankingsPageClient from '@/src/ui/rankings/RankingsPageClient'
 import { HomeStart } from '@/src/ui/home/HomeStart'
@@ -72,6 +77,7 @@ const INPUT_CLS  = 'w-full rounded border border-gray-300 px-1.5 py-0.5 text-xs 
 const NUM_CLS    = 'w-full rounded border border-gray-300 px-1 py-0.5 text-xs font-normal'
 
 const SESSION_KEY = `${SESSION_STORAGE_PREFIX}home_state`
+const IS_DEV = process.env.NEXT_PUBLIC_APPENV_ISDEV === 'true'
 
 //----------------------------------------------------------------------------------
 //  loadSaved — the parsed home-page state from sessionStorage, or null when absent
@@ -274,7 +280,7 @@ export default function HomePageClient() {
         setLoadingSessions(true)
         try {
           const { rows, totalPages } = await getSessionsPaged(sessionPage, sessionItemsPerPage, {
-            runId: filter_run_id || undefined,
+            runId: (IS_DEV && filter_run_id) || undefined,
             dateFrom: filter_date_from || undefined,
             days: isSelectionFiltering([...filter_day_of_week], DAYS_OF_WEEK.length) ? [...filter_day_of_week] : undefined,
             score_type: isSelectionFiltering([...filter_score_type], SCORING_TYPES.length) ? [...filter_score_type] : undefined,
@@ -293,32 +299,26 @@ export default function HomePageClient() {
   }, [sessionsOpened, filter_run_id, filter_date_from, filter_day_of_week, filter_score_type, filter_se_event_name, filter_se_club_nzb, sessClubOptions.length,
       filter_is_summary, fTournamentTypes, sessionPage, sessionItemsPerPage])
 
+  //
+  //  Sessions tab: the Run ID column shows only locally; dates without the weekday (the Day
+  //  column has it)
+  //
+  const sessionsColSpan = IS_DEV ? 8 : 7
+  const sessionRows = sessions.map(r => ({ ...r, dateText: formatSessionDate(r.se_date, false) }))
+
   return (
     <div className='space-y-4'>
-      <h1 className='text-2xl font-bold text-gray-900'>Bridge Results Tracker</h1>
+      <div>
+        <h1 className='text-2xl font-bold text-gray-900'>{APP_TITLE}</h1>
+        <ResultsUpTo />
+      </div>
 
       {/* Tabs */}
       <div className='flex gap-1 border-b border-gray-200'>
-        <MyTab active={activeTab === 'home'} onClick={() => setActiveTab('home')}
-          underlineActiveClass='px-4 py-1.5 text-sm font-medium rounded-t border border-b-0 bg-white border-gray-200 text-gray-900'
-          underlineInactiveClass='px-4 py-1.5 text-sm font-medium rounded-t border border-b-0 bg-gray-50 border-transparent text-gray-500 hover:text-gray-700'
-        >Home</MyTab>
-        <MyTab active={activeTab === 'players'} onClick={() => setActiveTab('players')}
-          underlineActiveClass='px-4 py-1.5 text-sm font-medium rounded-t border border-b-0 bg-white border-gray-200 text-gray-900'
-          underlineInactiveClass='px-4 py-1.5 text-sm font-medium rounded-t border border-b-0 bg-gray-50 border-transparent text-gray-500 hover:text-gray-700'
-        >
-          <span className='flex items-center gap-1'>
-            Players
-          </span>
-        </MyTab>
-        <MyTab active={activeTab === 'sessions'} onClick={() => setActiveTab('sessions')}
-          underlineActiveClass='px-4 py-1.5 text-sm font-medium rounded-t border border-b-0 bg-white border-gray-200 text-gray-900'
-          underlineInactiveClass='px-4 py-1.5 text-sm font-medium rounded-t border border-b-0 bg-gray-50 border-transparent text-gray-500 hover:text-gray-700'
-        >Sessions</MyTab>
-        <MyTab active={activeTab === 'rankings'} onClick={() => setActiveTab('rankings')}
-          underlineActiveClass='px-4 py-1.5 text-sm font-medium rounded-t border border-b-0 bg-white border-gray-200 text-gray-900'
-          underlineInactiveClass='px-4 py-1.5 text-sm font-medium rounded-t border border-b-0 bg-gray-50 border-transparent text-gray-500 hover:text-gray-700'
-        >Rankings</MyTab>
+        <AppTab kind='main' active={activeTab === 'home'} onClick={() => setActiveTab('home')}>Home</AppTab>
+        <AppTab kind='main' active={activeTab === 'players'} onClick={() => setActiveTab('players')}>Players</AppTab>
+        <AppTab kind='main' active={activeTab === 'sessions'} onClick={() => setActiveTab('sessions')}>Sessions</AppTab>
+        <AppTab kind='main' active={activeTab === 'rankings'} onClick={() => setActiveTab('rankings')}>Rankings</AppTab>
       </div>
 
       {/* ── Home tab ──────────────────────────────────────────────────────── */}
@@ -368,7 +368,8 @@ export default function HomePageClient() {
                         <NumberFilterInput value={filter_player_nzb} onChange={setFilter_player_nzb} overrideClass={WIDTH_NZB} />
                         <span className='flex items-center gap-1 mt-0.5 text-xs text-gray-500 whitespace-nowrap'>
                           <MyToggle inputName='filter_exclude_nzb0' inputValue={filter_exclude_nzb0} onChange={e => setFilter_exclude_nzb0(e.target.checked)} />
-                          Excl. 0
+                          Members only
+                          <MyHelpField text='Hides players with no NZ Bridge number (visitors and guests).' />
                         </span>
                       </td>
                       <td className='py-1 pr-1'>
@@ -432,16 +433,16 @@ export default function HomePageClient() {
                           router.push(`/player/${pl_plid}`)
                         }}
                       >
-                        <td className='py-1.5 font-medium text-blue-600'>{pl_name}</td>
-                        <td className='py-1.5 text-gray-500 text-xs'>{pl_player_nzb || '—'}</td>
-                        <td className='py-1.5 text-gray-600'>{pl_rank || '—'}</td>
-                        <td className='py-1.5 text-gray-600'>{pl_grade || '—'}</td>
-                        <td className='py-1.5 text-gray-500'>{cl_club || '—'}</td>
-                        <td className='py-1.5 text-right text-gray-700 font-mono text-xs'>{parseFloat(String(pl_rating)).toFixed(2)}</td>
-                        <td className='py-1.5 text-right text-gray-700 font-mono text-xs'>{parseFloat(String(pl_a_points)).toFixed(2)}</td>
-                        <td className='py-1.5 text-right font-medium'>{parseFloat(String(a1_avg_pct)).toFixed(2)}%</td>
-                        <td className='py-1.5 text-right text-gray-600'>{a1_sessions}</td>
-                        <td className='py-1.5'>
+                        <td className='row-cell font-medium text-blue-600'>{pl_name}</td>
+                        <td className='row-cell text-gray-500 text-xs'>{pl_player_nzb || '—'}</td>
+                        <td className='row-cell text-gray-600'>{pl_rank || '—'}</td>
+                        <td className='row-cell text-gray-600'>{pl_grade || '—'}</td>
+                        <td className='row-cell text-gray-500'>{cl_club || '—'}</td>
+                        <td className='row-cell text-right text-gray-700 font-mono text-xs'>{parseFloat(String(pl_rating)).toFixed(2)}</td>
+                        <td className='row-cell text-right text-gray-700 font-mono text-xs'>{parseFloat(String(pl_a_points)).toFixed(2)}</td>
+                        <td className='row-cell text-right font-medium'>{parseFloat(String(a1_avg_pct)).toFixed(2)}%</td>
+                        <td className='row-cell text-right text-gray-600'>{a1_sessions}</td>
+                        <td className='row-cell'>
                           <span className='flex justify-center'><MyPlayerStar plid={pl_plid} name={pl_name} /></span>
                         </td>
                       </tr>
@@ -456,7 +457,6 @@ export default function HomePageClient() {
                   setStateCurrentPage={setPlayerPage}
                   rowsPerPage={playerItemsPerPage}
                   setRowsPerPage={v => { setPlayerItemsPerPage(v); setPlayerPage(1) }}
-                  rowsOptions={[15, 20, 50, 100]}
                 />
               )}
             </>
@@ -480,19 +480,21 @@ export default function HomePageClient() {
             <table className='w-full text-sm'>
               <thead className='sticky top-0 z-10 bg-white'>
                 <tr className='border-b border-gray-200'>
-                  <th className={`py-1.5 text-left text-xs text-gray-500 font-medium ${WIDTH_RUN_ID}`}>ID</th>
+                  {IS_DEV && <th className={`py-1.5 text-left text-xs text-gray-500 font-medium ${WIDTH_RUN_ID}`}>ID</th>}
                   <th className={`py-1.5 text-left text-xs text-gray-500 font-medium ${WIDTH_DATE}`}>Date</th>
                   <th className={`py-1.5 text-left text-xs text-gray-500 font-medium ${WIDTH_DAY_OF_WEEK}`}>Day</th>
-                  <th className={`py-1.5 text-left text-xs text-gray-500 font-medium ${WIDTH_TOURNAMENT_TYPE}`}>Type</th>
+                  <th className={`py-1.5 text-left text-xs text-gray-500 font-medium ${WIDTH_TOURNAMENT_TYPE}`}>Tournament</th>
                   <th className={`py-1.5 text-left text-xs text-gray-500 font-medium ${WIDTH_SCORING}`}>Scoring</th>
                   <th className={`py-1.5 text-left text-xs text-gray-500 font-medium ${WIDTH_IS_SUMMARY}`}>Summary</th>
                   <th className={`py-1.5 text-left text-xs text-gray-500 font-medium ${WIDTH_CLUB}`}>Club</th>
-                  <th className={`py-1.5 text-left text-xs text-gray-500 font-medium ${WIDTH_TOURNAMENT_NAME}`}>Tournament Name</th>
+                  <th className={`py-1.5 text-left text-xs text-gray-500 font-medium ${WIDTH_TOURNAMENT_NAME}`}>Event</th>
                 </tr>
                 <tr className='border-b border-gray-100 bg-gray-50'>
-                  <td className='py-1 pr-2'>
-                    <FilterRunId value={filter_run_id} onChange={setFilter_run_id} />
-                  </td>
+                  {IS_DEV && (
+                    <td className='py-1 pr-2'>
+                      <FilterRunId value={filter_run_id} onChange={setFilter_run_id} />
+                    </td>
+                  )}
                   <td className='py-1 pr-2'>
                     <FilterDate value={filter_date_from} onChange={setFilter_date_from} />
                   </td>
@@ -529,8 +531,8 @@ export default function HomePageClient() {
               </thead>
               <tbody>
                 {sessions.length === 0 ? (
-                  <TableEmptyRow colSpan={8} message='No sessions found.' />
-                ) : sessions.map(s => (
+                  <TableEmptyRow colSpan={sessionsColSpan} message='No sessions found.' />
+                ) : sessionRows.map(s => (
                   <tr key={s.se_seid}
                     className='border-b border-gray-100 hover:bg-gray-50 cursor-pointer'
                     onClick={() => {
@@ -538,27 +540,29 @@ export default function HomePageClient() {
                       router.push(`/session/${s.se_seid}`)
                     }}
                   >
-                    <td className='py-1.5 font-mono text-xs text-gray-400'>
-                      <a href={`https://www.nzbridge.co.nz/results.html?run_id=${s.se_run_id}`}
-                         target='_blank' rel='noopener noreferrer'
-                         className='text-blue-600 hover:underline'
-                         onClick={e => e.stopPropagation()}>
-                        {s.se_run_id}
-                      </a>
-                    </td>
-                    <td className='py-1.5'>{s.se_date}</td>
-                    <td className='py-1.5'>{s.se_day_of_week}</td>
-                    <td className='py-1.5 text-gray-500'>{s.se_tournament || '—'}</td>
-                    <td className='py-1.5 text-gray-500'>{s.se_score_type}</td>
-                    <td className='py-1.5'>
+                    {IS_DEV && (
+                      <td className='row-cell font-mono text-xs text-gray-400'>
+                        <a href={`https://www.nzbridge.co.nz/results.html?run_id=${s.se_run_id}`}
+                           target='_blank' rel='noopener noreferrer'
+                           className='text-blue-600 hover:underline'
+                           onClick={e => e.stopPropagation()}>
+                          {s.se_run_id}
+                        </a>
+                      </td>
+                    )}
+                    <td className='row-cell whitespace-nowrap'>{s.dateText}</td>
+                    <td className='row-cell'>{s.se_day_of_week}</td>
+                    <td className='row-cell text-gray-500'>{s.se_tournament || '—'}</td>
+                    <td className='row-cell text-gray-500'>{s.se_score_type}</td>
+                    <td className='row-cell'>
                       {s.se_is_summary === true
                         ? <span className='rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-700'>Summary</span>
                         : s.se_is_summary === null || s.se_is_summary === undefined
                           ? <span className='text-gray-300 text-xs'>?</span>
                           : <span className='text-gray-400 text-xs'>—</span>}
                     </td>
-                    <td className='py-1.5 text-gray-500 whitespace-nowrap'>{s.cl_club || '—'}</td>
-                    <td className='py-1.5 text-gray-600'>{s.se_event_name || '—'}</td>
+                    <td className='row-cell text-gray-500 whitespace-nowrap'>{s.cl_club || '—'}</td>
+                    <td className='row-cell text-gray-600'>{s.se_event_name || '—'}</td>
                   </tr>
                 ))}
               </tbody>

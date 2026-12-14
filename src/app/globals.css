@@ -21,6 +21,13 @@
   line-height: 1rem;
 }
 
+/* Height of every table data row: the space above and below each cell's text (4px). Change
+   it here to change all tables. */
+@utility row-cell {
+  padding-top: 0.25rem;
+  padding-bottom: 0.25rem;
+}
+
 @utility text-xxx {
   font-size: 0.5rem;
   line-height: 0.875rem;

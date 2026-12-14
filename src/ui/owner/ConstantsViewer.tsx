@@ -191,10 +191,10 @@ function SectionTable({ section }: { section: ConstantSection }) {
       <tbody>
         {section.entries.map(entry => (
           <tr key={entry.name} className='border-b border-gray-100 align-top'>
-            <td className='py-1.5 pr-4 font-mono whitespace-nowrap'>{entry.name}</td>
-            <td className='py-1.5 pr-4 break-words'>{renderValue(entry.value)}</td>
-            <td className='py-1.5 pr-4 text-gray-600'>{entry.description}</td>
-            <td className='py-1.5'>
+            <td className='row-cell pr-4 font-mono whitespace-nowrap'>{entry.name}</td>
+            <td className='row-cell pr-4 break-words'>{renderValue(entry.value)}</td>
+            <td className='row-cell pr-4 text-gray-600'>{entry.description}</td>
+            <td className='row-cell'>
               <PopoverButton label='Show'>
                 <ul className='list-disc pl-4 space-y-1 text-gray-700'>
                   {entry.consumers.map((consumer, i) => (
@@ -246,8 +246,8 @@ function FunctionIndexTable({ index, functionDescriptions }: { index: FunctionIn
       <tbody>
         {index.map(entry => (
           <tr key={entry.usedIn} className='border-b border-gray-100 align-top'>
-            <td className='py-1.5 pr-10 font-mono break-words'>{entry.usedIn}</td>
-            <td className='py-1.5'>
+            <td className='row-cell pr-10 font-mono break-words'>{entry.usedIn}</td>
+            <td className='row-cell'>
               <FunctionIndexPopup description={functionDescriptions[entry.usedIn] ?? ''} names={entry.names} />
             </td>
           </tr>
