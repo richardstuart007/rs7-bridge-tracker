@@ -3,6 +3,12 @@ import { SessionStorageKeyPrefix } from 'rs7-shared/constants'
 export const ROBOT_PLAYER_NAME = 'Robot'
 
 //
+//  The app's name — the common start of every browser tab title, and the heading on Home and
+//  on the player / session page header
+//
+export const APP_TITLE = 'RS7_Bridge_Tracker'
+
+//
 //  This project's own sessionStorage sub-prefix, per rs7-shared/CONSUMING_PROJECTS.md's
 //  "Session Storage tab" section — every key this project writes directly (not via
 //  useBackNav/saveBackNav, which already prefix under rs7-shared's own rs7_shr_) must start
@@ -18,9 +24,41 @@ export const SESSION_STORAGE_PREFIX = `${SessionStorageKeyPrefix}br_`
 export const MY_PLAYERS_STORAGE_KEY = `${SESSION_STORAGE_PREFIX}my_players`
 
 //
-//  Number of sessions in the home page's Latest sessions list (HomeStart)
+//  localStorage key remembering whether the player page's "Player summary" box was left open
+//  or closed (rs7-shared MyBox storageKey); one setting for every player on this device
+//
+export const PLAYER_SUMMARY_OPEN_STORAGE_KEY = `${SESSION_STORAGE_PREFIX}player_summary_open`
+
+//
+//  Number of events in the home page's Latest sessions list (HomeStart) — an event's rounds
+//  (same date, club and event name) count as one
 //
 export const HOME_LATEST_SESSIONS_LIMIT = 10
+
+//
+//  "Recent form": the average of a player's latest this-many sessions, shown beside the
+//  all-time average (player page heading, Home My players). Also the graph's default Smooth
+//  setting, so the end of the graph's line matches the recent-form figure
+//
+export const RECENT_FORM_SESSIONS = 20
+
+//
+//  The graph's Smooth choices — a rolling average over this many sessions (0 = Off)
+//
+export const CHART_SMOOTHING_OPTIONS = [0, 5, 10, 20, 50]
+
+//
+//  Fewest sessions a player needs before the Player Stats tab shows their Consistency label
+//
+export const CONSISTENCY_MIN_SESSIONS = 10
+
+//
+//  Stats periods (ta1 a1_period / ta2 a2_period): 'all' = every result; '12m' = the
+//  RANKING_RECENT_MONTHS months up to the newest session date (MAX(se_date)), not the run date
+//
+export const STATS_PERIOD_ALL = 'all'
+export const STATS_PERIOD_RECENT = '12m'
+export const RANKING_RECENT_MONTHS = 12
 
 //
 //  Default span (in days) the Pipeline page's "To" date defaults to, ahead of the
@@ -188,7 +226,7 @@ export const CHART_TOP_N_PRESELECTED = 5
 //
 //  Default page size for paginated tables across the app (server-side pagination)
 //
-export const ROWS_PER_PAGE = 20
+export const ROWS_PER_PAGE = 10
 
 //
 //  Delay before a filter change triggers a paginated re-fetch (Home page Players/Sessions
@@ -226,8 +264,8 @@ export const MIN_RANKING_SESSIONS_XIMP = 1
 //  per partnership vs. an individual player's much higher volume). Using the player thresholds
 //  for partnerships left almost none of them ever ranked, hence separate, much lower constants.
 //
-export const MIN_RANKING_SESSIONS_PARTNER_MP = 5
-export const MIN_RANKING_SESSIONS_PARTNER_VP = 5
+export const MIN_RANKING_SESSIONS_PARTNER_MP = 10
+export const MIN_RANKING_SESSIONS_PARTNER_VP = 10
 export const MIN_RANKING_SESSIONS_PARTNER_XIMP = 1
 
 //
@@ -262,11 +300,12 @@ export const CONSISTENCY_LEVELS = [
 //  vertically, per the CSS rule that promotes a `visible` overflow axis to `auto` when the other
 //  axis isn't `visible`). TABLE_MIN_VISIBLE_ROWS (8) was sized to fully contain rs7-shared's
 //  MySelectMulti panel at its capped max-h-60 (~240px); TABLE_ROW_HEIGHT_PX matches these tables'
-//  text-sm + py-1.5 + border row styling; TABLE_HEADER_HEIGHT_PX covers the tallest 2-row filter
-//  header among the affected tables (Home Players' stacked NZ#-input-plus-checkbox cell)
+//  text-sm + row-cell (globals.css) + border row styling; TABLE_HEADER_HEIGHT_PX covers the
+//  tallest 2-row filter header among the affected tables (Home Players' stacked
+//  NZ#-input-plus-checkbox cell)
 //
 export const TABLE_MIN_VISIBLE_ROWS = 8
-export const TABLE_ROW_HEIGHT_PX = 33
+export const TABLE_ROW_HEIGHT_PX = 29
 export const TABLE_HEADER_HEIGHT_PX = 90
 export const TABLE_MIN_HEIGHT_PX = TABLE_HEADER_HEIGHT_PX + TABLE_MIN_VISIBLE_ROWS * TABLE_ROW_HEIGHT_PX
 

@@ -2,25 +2,38 @@
 
 //==============================================================================================
 //  1) DESCRIPTION
-//    SessionPageClient — the /session/[id] page body. Loads the session row (getSessionById)
-//    and its pair results (/api/sessions/[id]/results) on mount, then renders a header plus a
-//    client-paginated results table; each row links through to the player page.
+//    SessionPageClient — the /session/[id] page body. Loads the session row (getSessionById),
+//    the other rounds of its event (getEventRounds) and its pair results
+//    (/api/sessions/[id]/results), then renders a header (date, club, tournament, scoring, the
+//    event's rounds, a link to the nzbridge page) and a client-paginated results table with
+//    each pair's place. The names link to the player pages; "Pair ›" opens the partnership.
 //
 //    Parameters:
 //      sessionId — the se_seid to display
 //
+//  2) NOTES
+//    ?plid=<pl_plid> (added by the Player History and partnership links) highlights the row
+//    of that player's pair and opens the results at the page holding it. Links to the other
+//    rounds keep it.
+//
 //  3) CHANGE HISTORY
 //    2026-12-13 — heading shows the event name, club and tournament type; scores are formatted
 //                 by scoring type (XIMP no longer shown as a percentage)
+//    2026-12-14 — "#" became Place (ties shared); "Rounds in this event" and "View on
+//                 nzbridge ↗" under the heading; ?plid= highlights that pair and opens its
+//                 page; rows no longer clickable, "Pair ›" link instead; date "Sat 12 Dec
+//                 2026"; rows use row-cell
 //==============================================================================================
 
 import { useState, useEffect } from 'react'
-import { getSessionById } from '@/src/lib/actions/sessions'
+import { useSearchParams } from 'next/navigation'
+import { getSessionById, getEventRounds, EventRoundRow } from '@/src/lib/actions/sessions'
 import Link from 'next/link'
 import MyPaginationFooter from 'rs7-shared/MyPaginationFooter'
 import { MyBackHomeNav } from 'rs7-shared/MyBackHomeNav'
 import { useBackNav, saveBackNav } from 'rs7-shared/useBackNav'
 import { formatScoreValue } from '@/src/ui/shared/ScoreTypeSelects'
+import { formatSessionDate } from '@/src/lib/formatSessionDate'
 import { BACK_KEY, ROWS_PER_PAGE } from '@/src/lib/constants'
 
 interface SessionRow {
@@ -43,10 +56,15 @@ interface ResultRow {
   partner_plid: number
   partner_name: string
   partner_player_nzb: number
+  place: number   // RANK in the session, ties shared
 }
 
 export default function SessionPageClient({ sessionId }: { sessionId: number }) {
+  const searchParams = useSearchParams()
+  const plidParam = searchParams.get('plid')
+  const highlightPlid = plidParam ? parseInt(plidParam, 10) : null
   const [session, setSession] = useState<SessionRow | null>(null)
+  const [rounds, setRounds] = useState<EventRoundRow[]>([])
   const [results, setResults] = useState<ResultRow[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -62,12 +80,16 @@ export default function SessionPageClient({ sessionId }: { sessionId: number }) 
     }
 
     //------------------------------------------------------------------------------------------
-    //  load — fetches the session row + its results in parallel, into `session` / `results`
+    //  load — fetches the session row, its event's rounds and its results in parallel; opens
+    //  the results at the page holding the ?plid= pair, else page 1
     //------------------------------------------------------------------------------------------
     async function load() {
+      setLoading(true)
+      setError(null)
       try {
-        const [sessionData, res] = await Promise.all([
+        const [sessionData, roundRows, res] = await Promise.all([
           getSessionById(sessionId),
+          getEventRounds(sessionId),
           fetch(`/api/sessions/${sessionId}/results`)
         ])
 
@@ -77,9 +99,14 @@ export default function SessionPageClient({ sessionId }: { sessionId: number }) 
         }
 
         setSession(sessionData as SessionRow)
+        setRounds(roundRows)
 
         if (res.ok) {
-          setResults(await res.json())
+          const rows: ResultRow[] = await res.json()
+          setResults(rows)
+          const pairIndex = highlightPlid === null ? -1 : rows.findIndex(r => isHighlighted(r, highlightPlid))
+          const startPage = pairIndex >= 0 ? Math.floor(pairIndex / itemsPerPage) + 1 : 1
+          setCurrentPage(startPage)
         } else {
           setError('Failed to load results')
         }
@@ -105,6 +132,31 @@ export default function SessionPageClient({ sessionId }: { sessionId: number }) 
 
   const heading = session.se_event_name || 'Session'
   const scoreLabel = session.se_score_type === 'MP' ? '%' : session.se_score_type
+  const dateText = formatSessionDate(session.se_date)
+  const showClub = !!session.cl_club
+  const showTournament = !!session.se_tournament
+  const scoreTypeClass = session.se_score_type === 'VP' ? 'text-purple-600 font-medium' : ''
+  const nzbridgeUrl = `https://www.nzbridge.co.nz/results.html?run_id=${session.se_run_id}`
+  const plidQuery = highlightPlid !== null ? `?plid=${highlightPlid}` : ''
+  //
+  //  The event's rounds: numbered by run id, the summary last; nothing for a single session
+  //
+  const roundLinks = buildRoundLinks(rounds, sessionId, plidQuery)
+  const showRounds = roundLinks.length > 1
+  const resultsHeading = `Results — ${results.length} pair${results.length !== 1 ? 's' : ''}`
+  const hasResults = results.length > 0
+  const showPaging = results.length > itemsPerPage
+  const totalPages = Math.ceil(results.length / itemsPerPage)
+  const pageRows = results
+    .slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage)
+    .map((r, i) => ({
+      ...r,
+      key: `${r.plid}_${r.partner_plid}_${i}`,
+      rowClass: `border-b border-gray-100 ${highlightPlid !== null && isHighlighted(r, highlightPlid) ? 'bg-yellow-100' : 'hover:bg-gray-50'}`,
+      scoreText: formatScoreValue(session.se_score_type, r.re_score_value),
+      playerNzbText: r.pl_player_nzb || '—',
+      partnerNzbText: r.partner_player_nzb || '—',
+    }))
 
   return (
     <div className='space-y-6'>
@@ -118,71 +170,78 @@ export default function SessionPageClient({ sessionId }: { sessionId: number }) 
           <span className='ml-3 text-sm font-normal text-gray-400'>#{session.se_run_id}</span>
         </h1>
         <div className='flex flex-wrap gap-4 text-sm text-gray-600 mt-1'>
-          <span>{session.se_day_of_week} {session.se_date}</span>
-          {session.cl_club && <span>{session.cl_club}</span>}
-          {session.se_tournament && <span>Tournament type: {session.se_tournament}</span>}
-          <span className={session.se_score_type === 'VP' ? 'text-purple-600 font-medium' : ''}>{session.se_score_type}</span>
+          <span>{dateText}</span>
+          {showClub && <span>{session.cl_club}</span>}
+          {showTournament && <span>Tournament type: {session.se_tournament}</span>}
+          <span className={scoreTypeClass}>{session.se_score_type}</span>
+          <a href={nzbridgeUrl} target='_blank' rel='noopener noreferrer' className='text-blue-600 hover:underline'>View on nzbridge ↗</a>
         </div>
+        {showRounds && (
+          <div className='flex flex-wrap items-center gap-x-1 text-sm text-gray-600 mt-1'>
+            <span className='mr-1'>Rounds in this event:</span>
+            {roundLinks.map(r => (
+              <span key={r.se_seid}>
+                {r.isCurrent
+                  ? <strong className='text-gray-900'>{r.label}</strong>
+                  : <Link href={r.href} className='text-blue-600 hover:underline'>{r.label}</Link>}
+                {r.showDot && <span className='text-gray-400'> · </span>}
+              </span>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Results table */}
       <div className='rounded border border-gray-200 p-4'>
-        <h2 className='text-base font-semibold text-gray-800 mb-3'>
-          Results — {results.length} pair{results.length !== 1 ? 's' : ''}
-        </h2>
+        <h2 className='text-base font-semibold text-gray-800 mb-3'>{resultsHeading}</h2>
 
-        {results.length === 0 ? (
-          <div className='text-sm text-gray-400 text-center py-4'>No results found</div>
-        ) : (
+        {!hasResults && <div className='text-sm text-gray-400 text-center py-4'>No results found</div>}
+        {hasResults && (
           <table className='w-full text-sm'>
             <thead>
               <tr className='border-b border-gray-200'>
-                <th className='py-1.5 text-left text-xs text-gray-500 font-medium w-8'>#</th>
+                <th className='py-1.5 text-left text-xs text-gray-500 font-medium w-12'>Place</th>
                 <th className='py-1.5 text-left text-xs text-gray-500 font-medium'>Player 1</th>
                 <th className='py-1.5 text-left text-xs text-gray-500 font-medium'>NZ#</th>
                 <th className='py-1.5 text-left text-xs text-gray-500 font-medium'>Player 2</th>
                 <th className='py-1.5 text-left text-xs text-gray-500 font-medium'>NZ#</th>
                 <th className='py-1.5 text-right text-xs text-gray-500 font-medium'>{scoreLabel}</th>
+                <th className='py-1.5 w-16' />
               </tr>
             </thead>
             <tbody>
-              {results.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage).map((r, i) => {
-                const rowNum = (currentPage - 1) * itemsPerPage + i + 1
-                return (
-                <tr
-                  key={i}
-                  className='border-b border-gray-100 hover:bg-blue-50 cursor-pointer'
-                  onClick={() => {
-                    saveBackNav(BACK_KEY)
-                    window.location.href = `/player/${r.plid}?partner=${r.partner_plid}`
-                  }}
-                >
-                  <td className='py-1.5 text-gray-400'>{rowNum}</td>
-                  <td className='py-1.5'>
+              {pageRows.map(r => (
+                <tr key={r.key} className={r.rowClass}>
+                  <td className='row-cell text-gray-500'>{r.place}</td>
+                  <td className='row-cell'>
                     <Link href={`/player/${r.plid}`} className='text-blue-600 hover:underline'
-                      onClick={e => { e.stopPropagation(); saveBackNav(BACK_KEY) }}>
+                      onClick={() => saveBackNav(BACK_KEY)}>
                       {r.pl_name}
                     </Link>
                   </td>
-                  <td className='py-1.5 text-xs text-gray-400'>{r.pl_player_nzb || '—'}</td>
-                  <td className='py-1.5'>
+                  <td className='row-cell text-xs text-gray-400'>{r.playerNzbText}</td>
+                  <td className='row-cell'>
                     <Link href={`/player/${r.partner_plid}`} className='text-blue-600 hover:underline'
-                      onClick={e => { e.stopPropagation(); saveBackNav(BACK_KEY) }}>
+                      onClick={() => saveBackNav(BACK_KEY)}>
                       {r.partner_name}
                     </Link>
                   </td>
-                  <td className='py-1.5 text-xs text-gray-400'>{r.partner_player_nzb || '—'}</td>
-                  <td className='py-1.5 text-right font-medium'>
-                    {formatScoreValue(session.se_score_type, r.re_score_value)}
+                  <td className='row-cell text-xs text-gray-400'>{r.partnerNzbText}</td>
+                  <td className='row-cell text-right font-medium'>{r.scoreText}</td>
+                  <td className='row-cell text-right'>
+                    <Link href={`/player/${r.plid}?partner=${r.partner_plid}`} className='text-xs text-blue-600 hover:underline'
+                      onClick={() => saveBackNav(BACK_KEY)}>
+                      Pair ›
+                    </Link>
                   </td>
                 </tr>
-              )})}
+              ))}
             </tbody>
           </table>
         )}
-        {results.length > itemsPerPage && (
+        {showPaging && (
           <MyPaginationFooter
-            totalPages={Math.ceil(results.length / itemsPerPage)}
+            totalPages={totalPages}
             statecurrentPage={currentPage}
             setStateCurrentPage={setCurrentPage}
             rowsPerPage={itemsPerPage}
@@ -192,4 +251,33 @@ export default function SessionPageClient({ sessionId }: { sessionId: number }) 
       </div>
     </div>
   )
+}
+
+//----------------------------------------------------------------------------------------------
+//  isHighlighted — whether a result row is the pair holding the given player
+//  Params: r — the result row; plid — the player's pl_plid
+//  Returns: true when either player of the pair is that player
+//----------------------------------------------------------------------------------------------
+function isHighlighted(r: ResultRow, plid: number): boolean {
+  const match = r.plid === plid || r.partner_plid === plid
+  return match
+}
+
+//----------------------------------------------------------------------------------------------
+//  buildRoundLinks — the "Rounds in this event" entries: the rounds numbered 1, 2, 3 … in run
+//  id order, then "Summary" when the event has one
+//  Params: rounds — the event's sessions (getEventRounds, run id order); currentSeid — this
+//          page's session; plidQuery — '?plid=…' to keep on the links, or ''
+//  Returns: one entry per session, with its label, link and whether it is this page
+//----------------------------------------------------------------------------------------------
+function buildRoundLinks(rounds: EventRoundRow[], currentSeid: number, plidQuery: string) {
+  const ordered = [...rounds.filter(r => r.se_is_summary !== true), ...rounds.filter(r => r.se_is_summary === true)]
+  const links = ordered.map((r, i) => ({
+    se_seid:   r.se_seid,
+    label:     r.se_is_summary === true ? 'Summary' : String(i + 1),
+    href:      `/session/${r.se_seid}${plidQuery}`,
+    isCurrent: r.se_seid === currentSeid,
+    showDot:   i < ordered.length - 1,
+  }))
+  return links
 }

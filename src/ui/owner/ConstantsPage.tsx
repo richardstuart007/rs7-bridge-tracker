@@ -8,6 +8,12 @@
 //  2) NOTES
 //    CONSTANTS_SECTIONS / FUNCTION_DESCRIPTIONS are hand-maintained — add an entry here
 //    whenever a constant or a `consumers` reference is added.
+//
+//  3) CHANGE HISTORY
+//    2026-12-14 — new constants (APP_TITLE, RECENT_FORM_SESSIONS, CHART_SMOOTHING_OPTIONS,
+//                 CONSISTENCY_MIN_SESSIONS, STATS_PERIOD_ALL / _RECENT, RANKING_RECENT_MONTHS)
+//                 and the functions that use them; CRON_SECRET row removed (crons are off)
+//    2026-12-15 — PLAYER_SUMMARY_OPEN_STORAGE_KEY added
 //==============================================================================================
 
 import ConstantsViewer, { ConstantSection } from '@/src/ui/owner/ConstantsViewer'
@@ -16,6 +22,7 @@ import {
   SCRAPE_DEFAULT_TO_DATE_WINDOW_DAYS,
   BACK_KEY,
   MY_PLAYERS_STORAGE_KEY,
+  PLAYER_SUMMARY_OPEN_STORAGE_KEY,
   HOME_LATEST_SESSIONS_LIMIT,
   TOURNAMENT_GROUPS,
   TOURNAMENT_DEFAULT_GROUP,
@@ -70,7 +77,14 @@ import {
   WIDTH_IS_SUMMARY,
   WIDTH_PLID,
   WIDTH_RUN_ID,
-  WIDTH_EVENT_TYPE
+  WIDTH_EVENT_TYPE,
+  APP_TITLE,
+  RECENT_FORM_SESSIONS,
+  CHART_SMOOTHING_OPTIONS,
+  CONSISTENCY_MIN_SESSIONS,
+  STATS_PERIOD_ALL,
+  STATS_PERIOD_RECENT,
+  RANKING_RECENT_MONTHS
 } from '@/src/lib/constants'
 
 //----------------------------------------------------------------------------------
@@ -138,7 +152,10 @@ const CONSTANTS_SECTIONS: ConstantSection[] = [
       { name: 'MIN_RANKING_SESSIONS_XIMP', value: MIN_RANKING_SESSIONS_XIMP, description: 'Same as MIN_RANKING_SESSIONS_MP, for XIMP scoring — much lower since XIMP sessions are far rarer than MP/VP.', consumers: ['statsCompute.ts: computePlayerGroupStats', 'RankingsPageClient.tsx: RankingsPageClient'] },
       { name: 'MIN_RANKING_SESSIONS_PARTNER_MP', value: MIN_RANKING_SESSIONS_PARTNER_MP, description: 'Minimum MP sessions a partnership needs for a real precomputed rank (a2_avg_rank/a2_group_total) — separate, much lower floor than the player version, since a partnership only gains a session when the same two people play together.', consumers: ['statsCompute.ts: computePartnerGroupStats', 'RankingsPageClient.tsx: RankingsPageClient'] },
       { name: 'MIN_RANKING_SESSIONS_PARTNER_VP', value: MIN_RANKING_SESSIONS_PARTNER_VP, description: 'Same as MIN_RANKING_SESSIONS_PARTNER_MP, for VP scoring.', consumers: ['statsCompute.ts: computePartnerGroupStats', 'RankingsPageClient.tsx: RankingsPageClient'] },
-      { name: 'MIN_RANKING_SESSIONS_PARTNER_XIMP', value: MIN_RANKING_SESSIONS_PARTNER_XIMP, description: 'Same as MIN_RANKING_SESSIONS_PARTNER_MP, for XIMP scoring.', consumers: ['statsCompute.ts: computePartnerGroupStats', 'RankingsPageClient.tsx: RankingsPageClient'] }
+      { name: 'MIN_RANKING_SESSIONS_PARTNER_XIMP', value: MIN_RANKING_SESSIONS_PARTNER_XIMP, description: 'Same as MIN_RANKING_SESSIONS_PARTNER_MP, for XIMP scoring.', consumers: ['statsCompute.ts: computePartnerGroupStats', 'RankingsPageClient.tsx: RankingsPageClient'] },
+      { name: 'STATS_PERIOD_ALL', value: STATS_PERIOD_ALL, description: "a1_period / a2_period value for stats over every session. Every ta1 / ta2 read outside Rankings asks for this period.", consumers: ['statsCompute.ts: computePlayerGroupStats', 'statsCompute.ts: computePartnerGroupStats', 'api/rankings/route.ts: GET', 'api/admin/players/route.ts: GET', 'players.ts: getPlayerAllGroupStats', 'players.ts: getPartnerStats', 'RankingsPageClient.tsx: RankingsPageClient', 'PipelineTable.tsx: playerStatsSql, partnerStatsSql'] },
+      { name: 'STATS_PERIOD_RECENT', value: STATS_PERIOD_RECENT, description: 'a1_period / a2_period value for stats over the last RANKING_RECENT_MONTHS months (counted back from the newest session date). Rankings\' "Last 12 months" period.', consumers: ['statsCompute.ts: computePlayerGroupStats', 'statsCompute.ts: computePartnerGroupStats', 'api/rankings/route.ts: GET', 'RankingsPageClient.tsx: RankingsPageClient', 'PipelineTable.tsx: playerStatsSql, partnerStatsSql'] },
+      { name: 'RANKING_RECENT_MONTHS', value: RANKING_RECENT_MONTHS, description: 'Length of the recent stats period, in months, counted back from MAX(se_date) (not from the run date).', consumers: ['statsCompute.ts: computePlayerGroupStats', 'statsCompute.ts: computePartnerGroupStats', 'RankingsPageClient.tsx: RankingsPageClient', 'PipelineTable.tsx: playerStatsSql, partnerStatsSql'] }
     ]
   },
   {
@@ -150,7 +167,7 @@ const CONSTANTS_SECTIONS: ConstantSection[] = [
       { name: 'WIDTH_DAY_OF_WEEK', value: WIDTH_DAY_OF_WEEK, description: 'Shared width for the se_day_of_week filter (multi-select on Home, single-select FilterDayOfWeek elsewhere).', consumers: ['HomePageClient.tsx: HomePageClient', 'PlayerPageClient.tsx: PlayerPageClient', 'FilterDayOfWeek.tsx: FilterDayOfWeek'] },
       { name: 'WIDTH_TOURNAMENT_TYPE', value: WIDTH_TOURNAMENT_TYPE, description: 'Shared width for the tournament-group (A/B/C) filter/toggle — one value applied everywhere it appears, per explicit confirmation that a shared width change may affect multiple pages at once.', consumers: ['HomePageClient.tsx: HomePageClient', 'PlayerPageClient.tsx: PlayerPageClient', 'RankingsPageClient.tsx: RankingsPageClient'] },
       { name: 'WIDTH_SCORING', value: WIDTH_SCORING, description: 'Shared width for the se_score_type filter/toggle (ScoreTypeSelect/ScoreTypeToggle).', consumers: ['HomePageClient.tsx: HomePageClient', 'PlayerPageClient.tsx: PlayerPageClient', 'RankingsPageClient.tsx: RankingsPageClient', 'ScoreTypeSelects.tsx: ScoreTypeSelect'] },
-      { name: 'WIDTH_SESSIONS_MIN', value: WIDTH_SESSIONS_MIN, description: "Shared width for a minimum-sessions filter/dropdown (Home's sessions-min filter, Rankings' Top-N/min-sessions select).", consumers: ['HomePageClient.tsx: HomePageClient', 'RankingsPageClient.tsx: RankingsPageClient'] },
+      { name: 'WIDTH_SESSIONS_MIN', value: WIDTH_SESSIONS_MIN, description: "Shared width for a minimum-sessions filter/dropdown (Home's sessions-min filter, Rankings' min-sessions select).", consumers: ['HomePageClient.tsx: HomePageClient', 'RankingsPageClient.tsx: RankingsPageClient'] },
       { name: 'WIDTH_TOURNAMENT_NAME', value: WIDTH_TOURNAMENT_NAME, description: 'Width for the se_tournament free-text name filter on Home.', consumers: ['HomePageClient.tsx: HomePageClient'] },
       { name: 'WIDTH_NZB', value: WIDTH_NZB, description: 'Shared width for the pl_player_nzb filter input, wherever an NZ Bridge number filter appears.', consumers: ['PlayersAdmin.tsx: PlayersAdmin', 'HomePageClient.tsx: HomePageClient', 'RankingsPageClient.tsx: RankingsPageClient'] },
       { name: 'WIDTH_PAID', value: WIDTH_PAID, description: 'Shared width for the pa_paid filter input on Rankings.', consumers: ['RankingsPageClient.tsx: RankingsPageClient'] },
@@ -169,8 +186,13 @@ const CONSTANTS_SECTIONS: ConstantSection[] = [
     heading: 'UI Display & Navigation',
     entries: [
       { name: 'BACK_KEY', value: BACK_KEY, description: "sessionStorage key (via rs7-shared's saveBackNav/useBackNav) capturing the page the user navigated from, right before entering /session/[id] or /player/[id], so those pages can render a 'back to where you came from' link via MyBackHomeNav.", consumers: ['HomePageClient.tsx: HomePageClient', 'PlayerPageClient.tsx: PlayerPageClient', 'RankingsPageClient.tsx: RankingsPageClient', 'PerformanceChart.tsx: PerformanceChart', 'SessionPageClient.tsx: SessionPageClient', 'PartnersTable.tsx: PartnersTable', 'PlayersAdmin.tsx: PlayersAdmin'] },
+      { name: 'PLAYER_SUMMARY_OPEN_STORAGE_KEY', value: PLAYER_SUMMARY_OPEN_STORAGE_KEY, description: 'localStorage key remembering whether the player page\'s "Player summary" box was left open or closed (one setting for every player on this device).', consumers: ['PlayerPageClient.tsx: PlayerPageClient'] },
       { name: 'MY_PLAYERS_STORAGE_KEY', value: MY_PLAYERS_STORAGE_KEY, description: 'localStorage key holding the pl_plids a person has starred (My players) in this browser.', consumers: ['useMyPlayers.ts: useMyPlayers'] },
-      { name: 'HOME_LATEST_SESSIONS_LIMIT', value: HOME_LATEST_SESSIONS_LIMIT, description: "Number of sessions in the home page's Latest sessions list.", consumers: ['HomeStart.tsx: HomeStart'] },
+      { name: 'APP_TITLE', value: APP_TITLE, description: 'The app name: the start of every browser tab title, the Home heading and the player / session page header.', consumers: ['layout.tsx: RootLayout', 'HomePageClient.tsx: HomePageClient', 'AppHeader.tsx: AppHeader', 'player/[id]/page.tsx: generateMetadata', 'session/[id]/page.tsx: generateMetadata'] },
+      { name: 'HOME_LATEST_SESSIONS_LIMIT', value: HOME_LATEST_SESSIONS_LIMIT, description: "Number of events in the home page's Latest sessions list (the rounds of one event are one row).", consumers: ['HomeStart.tsx: HomeStart'] },
+      { name: 'RECENT_FORM_SESSIONS', value: RECENT_FORM_SESSIONS, description: 'Recent form: how many of the latest sessions (summaries left out) are averaged and shown next to the all-time average. Also the graph\'s starting Smooth setting, so the two match.', consumers: ['players.ts: getRecentForm', 'PlayerPageClient.tsx: recentFormLines', 'formatRecentForm.ts: formatRecentForm', 'PerformanceChart.tsx: PerformanceChart'] },
+      { name: 'CHART_SMOOTHING_OPTIONS', value: CHART_SMOOTHING_OPTIONS, description: "The graph's Smooth choices, in sessions (0 = Off).", consumers: ['PerformanceChart.tsx: PerformanceChart'] },
+      { name: 'CONSISTENCY_MIN_SESSIONS', value: CONSISTENCY_MIN_SESSIONS, description: 'Player Stats tab: the Consistency figure shows only when the player has at least this many sessions in the group.', consumers: ['PlayerPageClient.tsx: PlayerPageClient'] },
       { name: 'EARLIEST_DATA_DATE', value: EARLIEST_DATA_DATE, description: "Earliest date the app's data begins — the min bound on every session/result date picker.", consumers: ['HomePageClient.tsx: HomePageClient', 'PlayerPageClient.tsx: PlayerPageClient'] },
       { name: 'CHART_TOP_N_PRESELECTED', value: CHART_TOP_N_PRESELECTED, description: 'Number of series pre-selected by default on the Partners/Performance charts.', consumers: ['PerformanceChart.tsx: PerformanceChart'] },
       { name: 'ROWS_PER_PAGE', value: ROWS_PER_PAGE, description: 'Default page size for client-side paginated tables across the app.', consumers: ['HomePageClient.tsx: HomePageClient', 'SessionPageClient.tsx: SessionPageClient', 'PartnersTable.tsx: PartnersTable', 'DataTableShared.tsx: DataTable', 'PlayerPageClient.tsx: PlayerPageClient'] },
@@ -209,13 +231,23 @@ const FUNCTION_DESCRIPTIONS: Record<string, string> = {
   'nzb-from-ts1sessions/route.ts: getRobotPlid': 'Looks up or creates the Robot placeholder player row.',
   'nzb-from-ts1sessions/route.ts: POST': 'Legacy manual route: scrapes ts1_sessions rows into ts2_results, pairing solo players with Robot.',
   'pipelineLog.ts: getRecentRunIds': 'Returns the most recent distinct run_ids from tpip_pipelinelog, most recent first.',
-  'HomePageClient.tsx: HomePageClient': 'Home page — filterable list of recent sessions and players.',
-  'PlayerPageClient.tsx: PlayerPageClient': "A player's profile page — results, partners, and performance charts.",
+  'HomePageClient.tsx: HomePageClient': 'Home page — Home / Players / Sessions / Rankings tabs.',
+  'AppHeader.tsx: AppHeader': 'Header on the player and session pages: app name, Results up to, Find a player, Home link.',
+  'player/[id]/page.tsx: generateMetadata': 'Browser tab title for a player page: APP_TITLE and the player name (and partner, on a partnership page).',
+  'session/[id]/page.tsx: generateMetadata': 'Browser tab title for a session page: APP_TITLE, the event name and the date.',
+  'api/rankings/route.ts: GET': 'Rankings data: one page of players and of partnerships for a scoring type, group and period.',
+  'api/admin/players/route.ts: GET': 'Players list (Home Players tab, My players) with their all-time stats.',
+  'players.ts: getPlayerAllGroupStats': "A player's ta1_player_stats rows for every group (all-time period).",
+  'players.ts: getPartnerStats': "A partnership's ta2_partner_stats rows (all-time period).",
+  'players.ts: getRecentForm': 'My players: all-time and recent-form averages per player and scoring type, from tre_results.',
+  'PlayerPageClient.tsx: recentFormLines': "The player heading's recent-form lines, worked out from the results already loaded.",
+  'formatRecentForm.ts: formatRecentForm': 'One recent-form line, e.g. "MP: 51.80% all-time · 54.20% last 20 ▲".',
+  'PlayerPageClient.tsx: PlayerPageClient': "A player's page — Player History, Partners and Player Stats tabs; also the partnership page (Data / Graph).",
   'RankingsPageClient.tsx: RankingsPageClient': 'Rankings page — sortable/filterable leaderboard of player stats.',
   'PerformanceChart.tsx: PerformanceChart': "Line chart of a player's performance over time, with selectable comparison series.",
   'SessionPageClient.tsx: SessionPageClient': "A single session's results page.",
   'PartnersTable.tsx: PartnersTable': "A player's partners, one row each, with sessions, average and last played.",
-  'HomeStart.tsx: HomeStart': "The home page's first tab: player search, My players and latest sessions.",
+  'HomeStart.tsx: HomeStart': "The home page's first tab: player search, My players (with recent form) and the latest events.",
   'useMyPlayers.ts: useMyPlayers': 'Reads and updates the My players list kept in localStorage.',
   'PlayersAdmin.tsx: PlayersAdmin': 'Owner Players page — manage which players are tracked.',
   'DataTableShared.tsx: DataTable': "Shared paginated/filterable table renderer used across the Build Data Viewer's tabs.",
@@ -224,8 +256,9 @@ const FUNCTION_DESCRIPTIONS: Record<string, string> = {
   'rs7-shared/next.config.mjs (module scope)': 'Next.js config exposing POSTGRES_URL and POSTGRES_DATABASE_LOCATION as env vars.',
   'layout.tsx: RootLayout': 'Root Next.js layout — sets up fonts, metadata, and the dev header.',
   'rs7-shared/src/UI/OwnerLayout.tsx: OwnerLayout': 'Dev-only guard layout wrapping every /owner page — redirects away in non-dev environments.',
-  'api/build/scrape/route.ts: checkCronAuth': 'Checks the CRON_SECRET bearer token, bypassed in dev.',
-  'api/cron/update-sessions/route.ts: checkCronAuth': "Checks the CRON_SECRET bearer token, bypassed in dev — same shape as the scrape route's own check.",
+  'api/build/scrape/route.ts: checkCronAuth': 'Checks the CRON_SECRET bearer token when one is set; bypassed in dev. No secret is set now (crons are off), so every call passes.',
+  'api/cron/update-sessions/route.ts: checkCronAuth': "Same check as the scrape route's own: passes when no CRON_SECRET is set.",
+  'ResultsHistory.tsx: ResultsHistoryTable': 'The Player History table, shared by the player and partnership pages; Run ID only when ISDEV.',
   'rs7-shared/src/tables/tableGeneric/write_logging.ts: write_logging': 'Inserts an application log row into xlg_logging (or falls back to console output).',
   'LookupSelects.tsx: RankSelect': 'Lookup-backed rk_rank multi-select, self-loading its options from trk_ranks.',
   'LookupSelects.tsx: GradeSelect': 'Lookup-backed gr_grade multi-select, self-loading its options from tgr_grades.',
@@ -253,10 +286,9 @@ export default function ConstantsPage() {
     {
       heading: 'Application Environment',
       entries: [
-        { name: 'NEXT_PUBLIC_APPENV_ISDEV', value: process.env.NEXT_PUBLIC_APPENV_ISDEV, description: 'Marks this environment as dev; gates every /owner route and is read by the app header.', consumers: ['layout.tsx: RootLayout', 'rs7-shared/src/UI/OwnerLayout.tsx: OwnerLayout', 'api/build/scrape/route.ts: checkCronAuth', 'api/cron/update-sessions/route.ts: checkCronAuth'] },
+        { name: 'NEXT_PUBLIC_APPENV_ISDEV', value: process.env.NEXT_PUBLIC_APPENV_ISDEV, description: 'Marks this environment as dev; gates every /owner route, is read by the app header, and shows the internal ID columns (Run ID on Player History and Home Sessions, partnership ID on Rankings) for local debugging.', consumers: ['layout.tsx: RootLayout', 'rs7-shared/src/UI/OwnerLayout.tsx: OwnerLayout', 'api/build/scrape/route.ts: checkCronAuth', 'api/cron/update-sessions/route.ts: checkCronAuth', 'ResultsHistory.tsx: ResultsHistoryTable', 'HomePageClient.tsx: HomePageClient', 'RankingsPageClient.tsx: RankingsPageClient'] },
         { name: 'NEXT_PUBLIC_APPENV_DBHANDLER', value: process.env.NEXT_PUBLIC_APPENV_DBHANDLER, description: 'Selects the DB connection handler in rs7-shared.', consumers: ['rs7-shared/src/tables/db.ts: createDbQueryHandler'] },
-        { name: 'NEXT_PUBLIC_APPENV_LOG_I', value: process.env.NEXT_PUBLIC_APPENV_LOG_I, description: 'Enables/disables Info-level logging.', consumers: ['rs7-shared/src/tables/tableGeneric/write_logging.ts: write_logging'] },
-        { name: 'CRON_SECRET', value: process.env.CRON_SECRET, description: "Shared secret required by the pipeline's first scrape step and the full-pipeline cron fallback for the external Vercel-scheduled trigger.", consumers: ['api/build/scrape/route.ts: checkCronAuth', 'api/cron/update-sessions/route.ts: checkCronAuth'] }
+        { name: 'NEXT_PUBLIC_APPENV_LOG_I', value: process.env.NEXT_PUBLIC_APPENV_LOG_I, description: 'Enables/disables Info-level logging.', consumers: ['rs7-shared/src/tables/tableGeneric/write_logging.ts: write_logging'] }
       ]
     }
   ]

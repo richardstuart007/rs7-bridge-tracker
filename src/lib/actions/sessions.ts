@@ -201,6 +201,104 @@ export async function getSessionById(seId: number) {
 }
 
 //----------------------------------------------------------------------------------
+//  getLatestSessionDate — the newest se_date in tse_sessions as 'YYYY-MM-DD' (the
+//  "Results up to" date), or null when there are no sessions
+//----------------------------------------------------------------------------------
+export async function getLatestSessionDate(): Promise<string | null> {
+  const result = await table_query({
+    caller: 'getLatestSessionDate',
+    table: 'tse_sessions',
+    query: `SELECT MAX(se_date)::text AS se_date FROM tse_sessions`,
+    params: []
+  })
+  if (!result.ok) {
+    write_logging({ lg_functionname: 'getLatestSessionDate', lg_caller: 'getLatestSessionDate', lg_msg: 'Failed to read the latest session date: ' + result.error, lg_severity: 'E' })
+    return null
+  }
+  const se_date = (result.data[0]?.se_date as string | null) ?? null
+  return se_date
+}
+
+export type EventListRow = {
+  se_seid:        number   // the session to open: the event's summary, else its first round
+  se_date:        string
+  se_day_of_week: string
+  se_event_name:  string
+  se_score_type:  string
+  cl_club:        string | null
+  rounds:         number   // sessions in the event, summary left out
+}
+
+//----------------------------------------------------------------------------------
+//  getLatestEvents — the newest events, one row each. An event is the sessions with
+//  the same se_date, se_club_nzb and se_event_name (each round of a multi-round event
+//  is its own session). Clicking an event opens its summary session when one exists,
+//  otherwise its first round (lowest se_run_id)
+//  Params: limit — how many events
+//  Returns: EventListRow per event, newest first
+//----------------------------------------------------------------------------------
+export async function getLatestEvents(limit: number): Promise<EventListRow[]> {
+  const result = await table_query({
+    caller: 'getLatestEvents',
+    table: 'tse_sessions',
+    query: `
+      SELECT (ARRAY_AGG(se_seid ORDER BY se_is_summary IS TRUE DESC, se_run_id))[1] AS se_seid,
+             se_date::text AS se_date,
+             MIN(se_day_of_week) AS se_day_of_week,
+             se_event_name,
+             MIN(se_score_type) AS se_score_type,
+             MIN(cl_club) AS cl_club,
+             (COUNT(*) FILTER (WHERE se_is_summary IS NOT TRUE))::int AS rounds
+      FROM tse_sessions
+      LEFT JOIN tcl_clubs ON cl_club_nzb = se_club_nzb
+      GROUP BY se_date, se_club_nzb, se_event_name
+      ORDER BY se_date DESC, MAX(se_run_id) DESC
+      LIMIT $1`,
+    params: [limit]
+  })
+  if (!result.ok) {
+    write_logging({ lg_functionname: 'getLatestEvents', lg_caller: 'getLatestEvents', lg_msg: 'Failed to fetch the latest events: ' + result.error, lg_severity: 'E' })
+    return []
+  }
+  const rows = result.data as EventListRow[]
+  return rows
+}
+
+export type EventRoundRow = {
+  se_seid:       number
+  se_run_id:     number
+  se_is_summary: boolean | null
+}
+
+//----------------------------------------------------------------------------------
+//  getEventRounds — every session of the event a session belongs to (same se_date,
+//  se_club_nzb and se_event_name), in se_run_id order, which is round order
+//  Params: seId — any session of the event
+//  Returns: EventRoundRow per session, the summary included; [] on failure
+//----------------------------------------------------------------------------------
+export async function getEventRounds(seId: number): Promise<EventRoundRow[]> {
+  const result = await table_query({
+    caller: 'getEventRounds',
+    table: 'tse_sessions',
+    query: `
+      SELECT e.se_seid, e.se_run_id, e.se_is_summary
+      FROM tse_sessions s
+      JOIN tse_sessions e ON e.se_date = s.se_date
+                         AND e.se_club_nzb = s.se_club_nzb
+                         AND e.se_event_name = s.se_event_name
+      WHERE s.se_seid = $1
+      ORDER BY e.se_run_id`,
+    params: [seId]
+  })
+  if (!result.ok) {
+    write_logging({ lg_functionname: 'getEventRounds', lg_caller: 'getEventRounds', lg_msg: 'Failed to fetch the rounds of an event: ' + result.error, lg_severity: 'E' })
+    return []
+  }
+  const rows = result.data as EventRoundRow[]
+  return rows
+}
+
+//----------------------------------------------------------------------------------
 //  sessionExistsByRunId — true when a tse_sessions row exists for se_run_id
 //----------------------------------------------------------------------------------
 export async function sessionExistsByRunId(seRunId: number): Promise<boolean> {

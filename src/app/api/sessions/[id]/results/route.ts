@@ -2,7 +2,8 @@
 //  1) DESCRIPTION
 //    GET — /api/sessions/[id]/results route handler. Returns every pair result for the session
 //    id in the path, each row oriented so the lower NZ number is the primary player and the
-//    other is the partner, ordered by re_score_value DESC.
+//    other is the partner, ordered by re_score_value DESC, with its place (RANK: ties share a
+//    place, the next place skips).
 //
 //    Parameters:
 //      _request — unused
@@ -16,6 +17,7 @@
 //                 being sent as-is); a failed query now returns 500 { error }
 //    2026-12-12 — data dictionary: re_score → re_score_value; pl_nzb1/2 → pl_player_nzb1/2,
 //                 partner_nzb → partner_player_nzb
+//    2026-12-14 — rows carry place (RANK, ties shared), as the player page's Place column
 //==============================================================================================
 
 import { NextRequest, NextResponse } from 'next/server'
@@ -67,7 +69,8 @@ export async function GET(
           CASE WHEN sort1 <= sort2 THEN pl_player_nzb1 ELSE pl_player_nzb2 END AS pl_player_nzb,
           CASE WHEN sort1 <= sort2 THEN pa_plid2 ELSE pa_plid1 END AS partner_plid,
           CASE WHEN sort1 <= sort2 THEN pl_name2 ELSE pl_name1 END AS partner_name,
-          CASE WHEN sort1 <= sort2 THEN pl_player_nzb2 ELSE pl_player_nzb1 END AS partner_player_nzb
+          CASE WHEN sort1 <= sort2 THEN pl_player_nzb2 ELSE pl_player_nzb1 END AS partner_player_nzb,
+          (RANK() OVER (ORDER BY re_score_value DESC NULLS LAST))::int AS place
         FROM ranked
         ORDER BY re_score_value DESC NULLS LAST
       `,

@@ -197,7 +197,7 @@ export function DataTable({ rows, allRows, onRowClick, isClickable, selected, fi
                       className={`border-t border-gray-100 ${isSelected ? 'bg-blue-100' : clickable ? 'cursor-pointer hover:bg-blue-50' : 'hover:bg-gray-50'}`}
                       onClick={() => clickable && onRowClick?.(row)}>
                       {cols.map(col => (
-                        <td key={col} className='px-2 py-1 text-gray-700'>
+                        <td key={col} className='px-2 row-cell text-gray-700'>
                           {cellRenderers?.[col] ? cellRenderers[col](row[col], row) : renderCell(row[col])}
                         </td>
                       ))}

@@ -17,11 +17,12 @@
 //    2026-12-12 — club by number: pl_club_nzb + cl_club (joined), ?club_nzb= filter (was
 //                 ?clubs= names); ?nzb= renamed ?player_nzb=
 //    2026-12-13 — ?plids= filter added, for the home page's My players
+//    2026-12-14 — reads only the all-time stats period (a1_period = 'all')
 //==============================================================================================
 
 import { NextRequest, NextResponse } from 'next/server'
 import { table_query } from 'rs7-shared/table_query'
-import { ROWS_PER_PAGE } from '@/src/lib/constants'
+import { ROWS_PER_PAGE, STATS_PERIOD_ALL } from '@/src/lib/constants'
 
 export async function GET(request: NextRequest) {
   const { searchParams } = request.nextUrl
@@ -41,7 +42,7 @@ export async function GET(request: NextRequest) {
              SUM(a1_sessions) AS a1_sessions,
              MAX(a1_score_avg) FILTER (WHERE a1_score_type = 'MP') AS a1_avg_pct
       FROM ta1_player_stats
-      WHERE a1_group = 'all'
+      WHERE a1_group = 'all' AND a1_period = '${STATS_PERIOD_ALL}'
       GROUP BY a1_plid
     ) s ON s.a1_plid = pl_plid
     ${where}

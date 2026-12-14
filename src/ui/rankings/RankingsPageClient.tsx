@@ -3,9 +3,11 @@
 //==============================================================================================
 //  1) DESCRIPTION
 //    RankingsPageClient — the Rankings view: a Players / Partnerships tab set over /api/rankings,
-//    each server-paginated (debounced) with a per-column filter row, a shared Tournament Type
-//    toggle and scoring-type selector, and per-tab "≥ N sessions" and "Top N" caps. Switching
-//    scoring resets both tabs' session-min to that scoring type's own floor.
+//    each server-paginated (debounced) with a per-column filter row, shared Tournament Type and
+//    Period (all time / last RANKING_RECENT_MONTHS months) toggles and scoring-type selector,
+//    and a per-tab "≥ N sessions" minimum. Switching scoring resets both tabs' session-min to
+//    that scoring type's own floor. The whole state (sub-tab, toggles, minimums, filters,
+//    pages, page sizes) is saved in sessionStorage and restored when the view opens again.
 //
 //  2) NOTES
 //    Top-level function order is kept helpers-first, main-component-last: the module-level
@@ -20,6 +22,11 @@
 //    2026-12-13 — Tracked column, filter and dots removed (owner-only); HeaderTypeahead exported
 //                 for the home page's player search, with onSelect also passing the plid and
 //                 optional inputClass / listClass
+//    2026-12-14 — state saved under rs7_br_rankings_state and restored (multi-selects inside
+//                 onOptionsLoaded); Top N removed (paging only); Period toggle (?period=);
+//                 partnership minimum choices 10 / 20 / 50; partnership ID column only when
+//                 ISDEV, and a "Pair ›" link per row; sub-tabs via AppTab; HeaderTypeahead
+//                 takes an optional initialValue
 //==============================================================================================
 
 import { useState, useEffect, useRef } from 'react'
@@ -32,16 +39,17 @@ import { ScoreTypeSelect, formatScoreValue, scoreTypeAvgLabel } from '@/src/ui/s
 import { MyButton } from 'rs7-shared/MyButton'
 import { MyInput } from 'rs7-shared/MyInput'
 import MySelect from 'rs7-shared/MySelect'
-import { MyTab } from 'rs7-shared/MyTab'
+import { AppTab } from '@/src/ui/shared/AppTab'
 import MyPaginationFooter from 'rs7-shared/MyPaginationFooter'
 import { saveBackNav } from 'rs7-shared/useBackNav'
-import { isSelectionFiltering } from 'rs7-shared/isSelectionFiltering'
+import { isSelectionFiltering, SELECTION_ALL, serializeSelection } from 'rs7-shared/isSelectionFiltering'
 import { myMergeClasses } from 'rs7-shared/MyMergeClasses'
 import {
   BACK_KEY, SCORING_TYPES, ROWS_PER_PAGE, FILTER_DEBOUNCE_MS, WIDTH_SESSIONS_MIN, WIDTH_SCORING, WIDTH_NZB, WIDTH_PAID,
   WIDTH_TOURNAMENT_TYPE,
   MIN_RANKING_SESSIONS_MP, MIN_RANKING_SESSIONS_VP, MIN_RANKING_SESSIONS_XIMP,
-  MIN_RANKING_SESSIONS_PARTNER_MP, MIN_RANKING_SESSIONS_PARTNER_VP, MIN_RANKING_SESSIONS_PARTNER_XIMP
+  MIN_RANKING_SESSIONS_PARTNER_MP, MIN_RANKING_SESSIONS_PARTNER_VP, MIN_RANKING_SESSIONS_PARTNER_XIMP,
+  SESSION_STORAGE_PREFIX, STATS_PERIOD_ALL, STATS_PERIOD_RECENT, RANKING_RECENT_MONTHS
 } from '@/src/lib/constants'
 
 interface PlayerRow {
@@ -81,25 +89,32 @@ interface PlayerSearchRow {
 //  no container); debounced searchAllPlayers, click a suggestion to select. Also the home
 //  page's player search.
 //  Params: placeholder; onSelect — called with the picked player's name and plid; onClear;
-//          inputClass / listClass — optional extra classes for the input and the dropdown
+//          inputClass / listClass — optional extra classes for the input and the dropdown;
+//          initialValue — optional name to show at the start (a restored filter)
 //----------------------------------------------------------------------------------------------
-export function HeaderTypeahead({ placeholder, onSelect, onClear, inputClass = '', listClass = 'w-64' }: {
+export function HeaderTypeahead({ placeholder, onSelect, onClear, inputClass = '', listClass = 'w-64', initialValue = '' }: {
   placeholder: string
   onSelect: (name: string, plid: number) => void
   onClear: () => void
   inputClass?: string
   listClass?: string
+  initialValue?: string
 }) {
   const inputCls = myMergeClasses('w-full rounded border border-gray-300 px-2 md:px-2 py-0.5 text-xs font-normal h-auto md:h-auto', inputClass)
   const listCls = `absolute left-0 z-50 mt-0.5 rounded border border-gray-200 bg-white shadow-lg divide-y divide-gray-100 max-h-60 overflow-auto ${listClass}`
-  const [value, setValue] = useState('')
+  const [value, setValue] = useState(initialValue)
   const [suggestions, setSuggestions] = useState<PlayerSearchRow[]>([])
   const [searching, setSearching] = useState(false)
   const [open, setOpen] = useState(false)
-  const [selected, setSelected] = useState('')
+  const [selected, setSelected] = useState(initialValue)
+  //
+  //  A restored name is already chosen: don't open the suggestion list for it
+  //
+  const skipSearchRef = useRef(initialValue !== '')
 
   useEffect(() => {
     const t = value.trim()
+    if (skipSearchRef.current) { skipSearchRef.current = false; return }
     if (t.length < 2) { setSuggestions([]); setOpen(false); return }
     const timer = setTimeout(async () => {
       setSearching(true)
@@ -161,8 +176,18 @@ export function HeaderTypeahead({ placeholder, onSelect, onClear, inputClass = '
 
 type Group  = 'A' | 'B' | 'C' | 'all'
 type TabId = 'players' | 'partnerships'
+type Period = typeof STATS_PERIOD_ALL | typeof STATS_PERIOD_RECENT
 
-const TOP_OPTS = [10, 25, 50, 100]
+const IS_DEV = process.env.NEXT_PUBLIC_APPENV_ISDEV === 'true'
+const SESSION_KEY = `${SESSION_STORAGE_PREFIX}rankings_state`
+const PERIOD_CHOICES: { value: Period; label: string }[] = [
+  { value: STATS_PERIOD_ALL,    label: 'All time' },
+  { value: STATS_PERIOD_RECENT, label: `Last ${RANKING_RECENT_MONTHS} months` },
+]
+const RANKING_TABS: { value: TabId; label: string }[] = [
+  { value: 'players',      label: 'Players' },
+  { value: 'partnerships', label: 'Partnerships' },
+]
 
 //
 //  Session-min dropdown options, per scoring type — MP and VP share the same
@@ -175,7 +200,7 @@ const TOP_OPTS = [10, 25, 50, 100]
 //
 const SESSIONS_MIN_OPTIONS_STANDARD = [MIN_RANKING_SESSIONS_MP, 50, 100, 200]
 const SESSIONS_MIN_OPTIONS_XIMP = [MIN_RANKING_SESSIONS_XIMP, 3, 5]
-const PARTNER_SESSIONS_MIN_OPTIONS_STANDARD = [MIN_RANKING_SESSIONS_PARTNER_MP, 10, 20, 50]
+const PARTNER_SESSIONS_MIN_OPTIONS_STANDARD = [MIN_RANKING_SESSIONS_PARTNER_MP, 20, 50]
 const PARTNER_SESSIONS_MIN_OPTIONS_XIMP = [MIN_RANKING_SESSIONS_PARTNER_XIMP, 3, 5]
 const SEL_CLS = 'w-full rounded border border-gray-300 px-1 py-0.5 text-xs font-normal'
 
@@ -222,24 +247,40 @@ function SessionsMinSelect({ value, options, onChange }: { value: number; option
 }
 
 //----------------------------------------------------------------------------------------------
-//  TopNSelect — "show only the top N rows" dropdown, shared by the Players and Partnerships
-//  tabs. Not a DD-backed filter (no underlying column), just a client-side row cap.
+//  loadSaved — the parsed saved Rankings state from sessionStorage, or null when absent or
+//  unparseable (or when there is no window)
 //----------------------------------------------------------------------------------------------
-function TopNSelect({ value, onChange }: { value: number; onChange: (v: number) => void }) {
-  return (
-    <MySelect value={value} onChange={e => onChange(parseInt(e.target.value, 10))} overrideClass={`${SEL_CLS} h-auto md:h-auto`}>
-      <option value={0}>All</option>
-      {TOP_OPTS.map(n => <option key={n} value={n}>Top {n}</option>)}
-    </MySelect>
-  )
+function loadSaved(): Record<string, any> | null {
+  if (typeof window === 'undefined') return null
+  try { return JSON.parse(sessionStorage.getItem(SESSION_KEY) ?? 'null') } catch { return null }
+}
+
+//----------------------------------------------------------------------------------------------
+//  savedSet — a saved multi-select value as a Set to start from: the saved list, or empty
+//  (filled with every option once the options load)
+//----------------------------------------------------------------------------------------------
+function savedSet(value: unknown): Set<string> {
+  const set = Array.isArray(value) ? new Set(value as string[]) : new Set<string>()
+  return set
 }
 
 export default function RankingsPageClient() {
   const restoredRef = useRef(false)
-  const [score_type, setScore_type] = useState<(typeof SCORING_TYPES)[number]>('MP')
-  const [playersMin, setPlayersMin] = useState(playersDefaultMinFor('MP'))
-  const [partnersMin, setPartnersMin] = useState(partnersDefaultMinFor('MP'))
-  const [group, setGroup] = useState<Group>('all')
+  //
+  //  The saved state, read once; every useState below starts from it. This view only
+  //  renders in the browser (its tab opens after the page has loaded)
+  //
+  const [saved] = useState(loadSaved)
+  const savedRef = useRef(saved)
+  //
+  //  Set while a multi-select's options load, so filling it doesn't reset the restored page
+  //
+  const skipPlayersResetRef = useRef(false)
+  const [score_type, setScore_type] = useState<(typeof SCORING_TYPES)[number]>(saved?.score_type ?? 'MP')
+  const [playersMin, setPlayersMin] = useState<number>(saved?.playersMin ?? playersDefaultMinFor(saved?.score_type ?? 'MP'))
+  const [partnersMin, setPartnersMin] = useState<number>(saved?.partnersMin ?? partnersDefaultMinFor(saved?.score_type ?? 'MP'))
+  const [group, setGroup] = useState<Group>(saved?.group ?? 'all')
+  const [period, setPeriod] = useState<Period>(saved?.period === STATS_PERIOD_RECENT ? STATS_PERIOD_RECENT : STATS_PERIOD_ALL)
   const [players, setPlayers] = useState<PlayerRow[]>([])
   const [playersTotalPages, setPlayersTotalPages] = useState(1)
   const [playersGroupTotal, setPlayersGroupTotal] = useState<number | null>(null)
@@ -248,45 +289,81 @@ export default function RankingsPageClient() {
   const [partnersGroupTotal, setPartnersGroupTotal] = useState<number | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [activeTab, setActiveTab] = useState<TabId>('players')
+  const [activeTab, setActiveTab] = useState<TabId>(saved?.activeTab === 'partnerships' ? 'partnerships' : 'players')
 
   // Player column filters
-  const [topN, setTopN] = useState(0)
-  const [filter_name, setFilter_name] = useState('')
-  const [filter_player_nzb, setFilter_player_nzb] = useState('')
-  const [filter_grade, setFilter_grade] = useState<Set<string>>(new Set())
-  const [filter_club_nzb,  setFilter_club_nzb]  = useState<Set<string>>(new Set())
+  const [filter_name, setFilter_name] = useState<string>(saved?.filter_name ?? '')
+  const [filter_player_nzb, setFilter_player_nzb] = useState<string>(saved?.filter_player_nzb ?? '')
+  const [filter_grade, setFilter_grade] = useState<Set<string>>(savedSet(saved?.filter_grade))
+  const [filter_club_nzb,  setFilter_club_nzb]  = useState<Set<string>>(savedSet(saved?.filter_club_nzb))
   const [gradeOptions, setGradeOptions] = useState<string[]>([])
   const [clubOptions,  setClubOptions]  = useState<string[]>([])
-  const [playersPage, setPlayersPage] = useState(1)
-  const [playersItemsPerPage, setPlayersItemsPerPage] = useState(ROWS_PER_PAGE)
+  const [playersPage, setPlayersPage] = useState<number>(saved?.playersPage ?? 1)
+  const [playersItemsPerPage, setPlayersItemsPerPage] = useState<number>(saved?.playersItemsPerPage ?? ROWS_PER_PAGE)
 
   // Partnership column filters
-  const [partnerTopN, setPartnerTopN] = useState(0)
-  const [filter_name1, setFilter_name1] = useState('')
-  const [filter_name2, setFilter_name2] = useState('')
-  const [filter_player_nzb1, setFilter_player_nzb1] = useState('')
-  const [filter_player_nzb2, setFilter_player_nzb2] = useState('')
-  const [filter_paid, setFilter_paid] = useState('')
-  const [partnersPage, setPartnersPage] = useState(1)
-  const [partnersItemsPerPage, setPartnersItemsPerPage] = useState(ROWS_PER_PAGE)
+  const [filter_name1, setFilter_name1] = useState<string>(saved?.filter_name1 ?? '')
+  const [filter_name2, setFilter_name2] = useState<string>(saved?.filter_name2 ?? '')
+  const [filter_player_nzb1, setFilter_player_nzb1] = useState<string>(saved?.filter_player_nzb1 ?? '')
+  const [filter_player_nzb2, setFilter_player_nzb2] = useState<string>(saved?.filter_player_nzb2 ?? '')
+  const [filter_paid, setFilter_paid] = useState<string>(saved?.filter_paid ?? '')
+  const [partnersPage, setPartnersPage] = useState<number>(saved?.partnersPage ?? 1)
+  const [partnersItemsPerPage, setPartnersItemsPerPage] = useState<number>(saved?.partnersItemsPerPage ?? ROWS_PER_PAGE)
 
-  // Sessions-min thresholds are scoring-specific (XIMP is far rarer than MP/VP) — switching
-  // scoring resets both tabs' min to that scoring type's own default rather than keeping a
-  // value that could exclude every row (e.g. min=30 while viewing XIMP)
+  // ── Save to sessionStorage whenever state changes ──
   useEffect(() => {
-    setPlayersMin(playersDefaultMinFor(score_type))
-    setPartnersMin(partnersDefaultMinFor(score_type))
-  }, [score_type])
+    //
+    //  A multi-select whose options haven't loaded keeps its saved value
+    //
+    try {
+      sessionStorage.setItem(SESSION_KEY, JSON.stringify({
+        activeTab, score_type, group, period, playersMin, partnersMin,
+        filter_name, filter_player_nzb,
+        filter_grade: gradeOptions.length > 0 ? serializeSelection([...filter_grade], gradeOptions.length) : savedRef.current?.filter_grade,
+        filter_club_nzb: clubOptions.length > 0 ? serializeSelection([...filter_club_nzb], clubOptions.length) : savedRef.current?.filter_club_nzb,
+        playersPage, playersItemsPerPage,
+        filter_name1, filter_name2, filter_player_nzb1, filter_player_nzb2, filter_paid,
+        partnersPage, partnersItemsPerPage,
+      }))
+    } catch {}
+  }, [activeTab, score_type, group, period, playersMin, partnersMin, filter_name, filter_player_nzb,
+      filter_grade, filter_club_nzb, gradeOptions.length, clubOptions.length, playersPage, playersItemsPerPage,
+      filter_name1, filter_name2, filter_player_nzb1, filter_player_nzb2, filter_paid, partnersPage, partnersItemsPerPage])
 
   // Reset to page 1 whenever a filter changes
   useEffect(() => {
+    if (skipPlayersResetRef.current) { skipPlayersResetRef.current = false; return }
     if (restoredRef.current) setPlayersPage(1)
-  }, [playersMin, score_type, group, topN, filter_name, filter_player_nzb, filter_grade, filter_club_nzb, gradeOptions.length, clubOptions.length])
+  }, [playersMin, score_type, group, period, filter_name, filter_player_nzb, filter_grade, filter_club_nzb])
 
   useEffect(() => {
     if (restoredRef.current) setPartnersPage(1)
-  }, [partnersMin, score_type, group, partnerTopN, filter_name1, filter_name2, filter_player_nzb1, filter_player_nzb2, filter_paid])
+  }, [partnersMin, score_type, group, period, filter_name1, filter_name2, filter_player_nzb1, filter_player_nzb2, filter_paid])
+
+  //--------------------------------------------------------------------------------------------
+  //  changeScoreType — picks a scoring type and resets both tabs' minimum to its own floor.
+  //  Sessions-min thresholds are scoring-specific (XIMP is far rarer than MP/VP), so a kept
+  //  value could exclude every row (e.g. min=30 while viewing XIMP)
+  //--------------------------------------------------------------------------------------------
+  function changeScoreType(value: string) {
+    const next = value as (typeof SCORING_TYPES)[number]
+    setScore_type(next)
+    setPlayersMin(playersDefaultMinFor(next))
+    setPartnersMin(partnersDefaultMinFor(next))
+  }
+
+  //--------------------------------------------------------------------------------------------
+  //  restoreSelection — a multi-select's starting selection once its options are known: the
+  //  saved choices still on offer, else every option
+  //  Params: savedValue — what was saved; opts — the options
+  //  Returns: the selection
+  //--------------------------------------------------------------------------------------------
+  function restoreSelection(savedValue: unknown, opts: string[]): Set<string> {
+    const savedList = savedValue as string[] | typeof SELECTION_ALL | undefined
+    const valid = Array.isArray(savedList) ? new Set(savedList.filter(o => opts.includes(o))) : new Set<string>()
+    const selection = valid.size > 0 ? valid : new Set(opts)
+    return selection
+  }
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -294,12 +371,11 @@ export default function RankingsPageClient() {
         setLoading(true)
         setError(null)
         try {
-          const params = new URLSearchParams({ playersMin: String(playersMin), partnersMin: String(partnersMin), score_type, group })
+          const params = new URLSearchParams({ playersMin: String(playersMin), partnersMin: String(partnersMin), score_type, group, period })
           if (filter_name) params.set('name', filter_name)
           if (filter_player_nzb) params.set('player_nzb', filter_player_nzb)
           if (isSelectionFiltering([...filter_grade], gradeOptions.length)) params.set('grades', [...filter_grade].join(','))
           if (isSelectionFiltering([...filter_club_nzb], clubOptions.length))   params.set('club_nzb', [...filter_club_nzb].join(','))
-          if (topN > 0) params.set('playersTopN', String(topN))
           params.set('playersPage', String(playersPage))
           params.set('playersItemsPerPage', String(playersItemsPerPage))
 
@@ -307,8 +383,7 @@ export default function RankingsPageClient() {
           if (filter_name2) params.set('name2', filter_name2)
           if (filter_player_nzb1) params.set('player_nzb1', filter_player_nzb1)
           if (filter_player_nzb2) params.set('player_nzb2', filter_player_nzb2)
-          if (filter_paid) params.set('paid', filter_paid)
-          if (partnerTopN > 0) params.set('partnersTopN', String(partnerTopN))
+          if (IS_DEV && filter_paid) params.set('paid', filter_paid)
           params.set('partnersPage', String(partnersPage))
           params.set('partnersItemsPerPage', String(partnersItemsPerPage))
 
@@ -326,9 +401,9 @@ export default function RankingsPageClient() {
       })()
     }, FILTER_DEBOUNCE_MS)
     return () => clearTimeout(timer)
-  }, [playersMin, partnersMin, score_type, group, topN, filter_name, filter_player_nzb, filter_grade, filter_club_nzb, gradeOptions.length, clubOptions.length,
+  }, [playersMin, partnersMin, score_type, group, period, filter_name, filter_player_nzb, filter_grade, filter_club_nzb, gradeOptions.length, clubOptions.length,
       playersPage, playersItemsPerPage,
-      filter_name1, filter_name2, filter_player_nzb1, filter_player_nzb2, filter_paid, partnerTopN, partnersPage, partnersItemsPerPage])
+      filter_name1, filter_name2, filter_player_nzb1, filter_player_nzb2, filter_paid, partnersPage, partnersItemsPerPage])
 
   // Shared styles
   const thF = 'px-2 pt-2 pb-1 bg-white align-bottom'                     // filter row cell
@@ -358,18 +433,37 @@ export default function RankingsPageClient() {
     )
   }
 
+  //--------------------------------------------------------------------------------------------
+  //  PeriodToggle — All time / Last RANKING_RECENT_MONTHS months, for both tabs
+  //--------------------------------------------------------------------------------------------
+  function PeriodToggle() {
+    const periodPills = PERIOD_CHOICES.map(c => {
+      const cls = `h-auto md:h-auto px-2 md:px-2 py-0.5 rounded-none text-xs whitespace-nowrap ${period === c.value ? 'bg-blue-600 hover:bg-blue-600 text-white' : 'bg-white hover:bg-gray-50 text-gray-700'}`
+      return { ...c, cls }
+    })
+    return (
+      <div className='flex rounded border border-gray-300 overflow-hidden text-xs'>
+        {periodPills.map(p => (
+          <MyButton key={p.value} onClick={() => setPeriod(p.value)} overrideClass={p.cls}>
+            {p.label}
+          </MyButton>
+        ))}
+      </div>
+    )
+  }
+
+  const tabs = RANKING_TABS.map(t => ({ ...t, isActive: activeTab === t.value }))
+  const groupTotalText = `(${(activeTab === 'players' ? playersGroupTotal : partnersGroupTotal) ?? '—'} total)`
+  const partnersColSpan = IS_DEV ? 9 : 8
+
   return (
     <div className='space-y-4'>
 
       {/* Tabs */}
       <div className='flex items-center gap-4 border-b border-gray-200'>
         <div className='flex'>
-          {(['players', 'partnerships'] as TabId[]).map(tab => (
-            <MyTab key={tab} active={activeTab === tab} onClick={() => setActiveTab(tab)}
-              underlineActiveClass='px-4 py-2 text-sm font-medium border-b-2 -mb-px capitalize border-blue-600 text-blue-600'
-              underlineInactiveClass='px-4 py-2 text-sm font-medium border-b-2 -mb-px capitalize border-transparent text-gray-500 hover:text-gray-700'>
-              {tab === 'players' ? 'Players' : 'Partnerships'}
-            </MyTab>
+          {tabs.map(t => (
+            <AppTab key={t.value} kind='sub' active={t.isActive} onClick={() => setActiveTab(t.value)}>{t.label}</AppTab>
           ))}
         </div>
         {/* Tournament Type applies to both tabs and filters no single displayed column, so it
@@ -377,9 +471,11 @@ export default function RankingsPageClient() {
         <div className='flex items-center gap-1.5'>
           <span className='text-xs text-gray-500'>Tournament Type</span>
           <GroupToggle />
-          <span className='text-xs text-gray-400'>
-            ({(activeTab === 'players' ? playersGroupTotal : partnersGroupTotal) ?? '—'} total)
-          </span>
+          <span className='text-xs text-gray-400'>{groupTotalText}</span>
+        </div>
+        <div className='flex items-center gap-1.5'>
+          <span className='text-xs text-gray-500'>Period</span>
+          <PeriodToggle />
         </div>
         {loading && <span className='text-xs text-gray-400'>Loading…</span>}
       </div>
@@ -392,28 +488,27 @@ export default function RankingsPageClient() {
           <table className='min-w-full text-sm'>
             <thead>
               <tr>
-                <th className={`${thF} w-24 text-right`}>
-                  <TopNSelect value={topN} onChange={setTopN} />
-                </th>
+                <th className={`${thF} w-12`} />
                 <th className={`${thF} text-right ${WIDTH_NZB}`}>
                   <NumberFilterInput value={filter_player_nzb} onChange={setFilter_player_nzb} placeholder='NZ#' overrideClass={WIDTH_NZB} />
                 </th>
                 <th className={thF}>
                   <HeaderTypeahead
                     placeholder='Filter by player…'
+                    initialValue={filter_name}
                     onSelect={name => setFilter_name(name)}
                     onClear={() => setFilter_name('')}
                   />
                 </th>
-                <th className={`${thF} text-right ${WIDTH_SCORING}`}><ScoreTypeSelect value={score_type} onChange={v => setScore_type(v as (typeof SCORING_TYPES)[number])} overrideClass={myMergeClasses(sel, `${WIDTH_SCORING} text-right h-auto md:h-auto`)} /></th>
+                <th className={`${thF} text-right ${WIDTH_SCORING}`}><ScoreTypeSelect value={score_type} onChange={changeScoreType} overrideClass={myMergeClasses(sel, `${WIDTH_SCORING} text-right h-auto md:h-auto`)} /></th>
                 <th className={`${thF} text-right ${WIDTH_SESSIONS_MIN}`}><SessionsMinSelect value={playersMin} options={playersSessionsMinOptionsFor(score_type)} onChange={setPlayersMin} /></th>
                 <th className={thF}>
                   <GradeSelect selected={filter_grade} onChange={setFilter_grade}
-                    onOptionsLoaded={opts => { setGradeOptions(opts); setFilter_grade(new Set(opts)) }} />
+                    onOptionsLoaded={opts => { skipPlayersResetRef.current = true; setGradeOptions(opts); setFilter_grade(restoreSelection(savedRef.current?.filter_grade, opts)) }} />
                 </th>
                 <th className={thF}>
                   <ClubSelect selected={filter_club_nzb} onChange={setFilter_club_nzb}
-                    onOptionsLoaded={opts => { setClubOptions(opts); setFilter_club_nzb(new Set(opts)) }} />
+                    onOptionsLoaded={opts => { skipPlayersResetRef.current = true; setClubOptions(opts); setFilter_club_nzb(restoreSelection(savedRef.current?.filter_club_nzb, opts)) }} />
                 </th>
               </tr>
               <tr>
@@ -430,20 +525,20 @@ export default function RankingsPageClient() {
               {players.map(p => {
                 return (
                   <tr key={p.pl_plid} className='hover:bg-gray-50'>
-                    <td className='px-3 py-1.5 text-right text-gray-400'>{p.a1_avg_rank ?? '—'}</td>
-                    <td className='px-3 py-1.5 text-right text-gray-500'>{p.pl_player_nzb || '—'}</td>
-                    <td className='px-3 py-1.5'>
+                    <td className='px-3 row-cell text-right text-gray-400'>{p.a1_avg_rank ?? '—'}</td>
+                    <td className='px-3 row-cell text-right text-gray-500'>{p.pl_player_nzb || '—'}</td>
+                    <td className='px-3 row-cell'>
                       <Link href={`/player/${p.pl_plid}`} className='text-blue-600 hover:underline'
                         onClick={() => saveBackNav(BACK_KEY)}>
                         {p.pl_name}
                       </Link>
                     </td>
-                    <td className='px-3 py-1.5 text-right font-medium'>
+                    <td className='px-3 row-cell text-right font-medium'>
                       {formatScoreValue(score_type, p.a1_score_avg)}
                     </td>
-                    <td className='px-3 py-1.5 text-right text-gray-500'>{p.a1_sessions}</td>
-                    <td className='px-3 py-1.5 text-gray-500'>{p.pl_grade}</td>
-                    <td className='px-3 py-1.5 text-gray-500'>{p.cl_club}</td>
+                    <td className='px-3 row-cell text-right text-gray-500'>{p.a1_sessions}</td>
+                    <td className='px-3 row-cell text-gray-500'>{p.pl_grade}</td>
+                    <td className='px-3 row-cell text-gray-500'>{p.cl_club}</td>
                   </tr>
                 )
               })}
@@ -472,18 +567,19 @@ export default function RankingsPageClient() {
           <table className='min-w-full text-sm'>
             <thead>
               <tr>
-                <th className={`${thF} w-24 text-right`}>
-                  <TopNSelect value={partnerTopN} onChange={setPartnerTopN} />
-                </th>
-                <th className={`${thF} text-right ${WIDTH_PAID}`}>
-                  <NumberFilterInput value={filter_paid} onChange={setFilter_paid} placeholder='ID' overrideClass={WIDTH_PAID} />
-                </th>
+                <th className={`${thF} w-12`} />
+                {IS_DEV && (
+                  <th className={`${thF} text-right ${WIDTH_PAID}`}>
+                    <NumberFilterInput value={filter_paid} onChange={setFilter_paid} placeholder='ID' overrideClass={WIDTH_PAID} />
+                  </th>
+                )}
                 <th className={`${thF} text-right ${WIDTH_NZB}`}>
                   <NumberFilterInput value={filter_player_nzb1} onChange={setFilter_player_nzb1} placeholder='NZ#' overrideClass={WIDTH_NZB} />
                 </th>
                 <th className={thF}>
                   <HeaderTypeahead
                     placeholder='Filter player 1…'
+                    initialValue={filter_name1}
                     onSelect={name => setFilter_name1(name)}
                     onClear={() => setFilter_name1('')}
                   />
@@ -494,51 +590,60 @@ export default function RankingsPageClient() {
                 <th className={thF}>
                   <HeaderTypeahead
                     placeholder='Filter player 2…'
+                    initialValue={filter_name2}
                     onSelect={name => setFilter_name2(name)}
                     onClear={() => setFilter_name2('')}
                   />
                 </th>
-                <th className={`${thF} text-right ${WIDTH_SCORING}`}><ScoreTypeSelect value={score_type} onChange={v => setScore_type(v as (typeof SCORING_TYPES)[number])} overrideClass={myMergeClasses(sel, `${WIDTH_SCORING} text-right h-auto md:h-auto`)} /></th>
+                <th className={`${thF} text-right ${WIDTH_SCORING}`}><ScoreTypeSelect value={score_type} onChange={changeScoreType} overrideClass={myMergeClasses(sel, `${WIDTH_SCORING} text-right h-auto md:h-auto`)} /></th>
                 <th className={`${thF} text-right ${WIDTH_SESSIONS_MIN}`}><SessionsMinSelect value={partnersMin} options={partnersSessionsMinOptionsFor(score_type)} onChange={setPartnersMin} /></th>
+                <th className={thF} />
               </tr>
               <tr>
                 <th className={`${thH} text-right`}>#</th>
-                <th className={`${thH} text-right ${WIDTH_PAID}`}>ID</th>
+                {IS_DEV && <th className={`${thH} text-right ${WIDTH_PAID}`}>ID</th>}
                 <th className={`${thH} text-right ${WIDTH_NZB}`}>NZ#</th>
                 <th className={`${thH} text-left`}>Player 1</th>
                 <th className={`${thH} text-right ${WIDTH_NZB}`}>NZ#</th>
                 <th className={`${thH} text-left`}>Player 2</th>
                 <th className={`${thH} text-right ${WIDTH_SCORING}`}>{scoreTypeAvgLabel(score_type)}</th>
                 <th className={`${thH} text-right ${WIDTH_SESSIONS_MIN}`}>Sessions</th>
+                <th className={thH} />
               </tr>
             </thead>
             <tbody className='divide-y divide-gray-100'>
               {partnerships.map(p => (
                 <tr key={p.pa_paid} className='hover:bg-gray-50'>
-                  <td className='px-3 py-1.5 text-right text-gray-400'>{p.a2_avg_rank ?? '—'}</td>
-                  <td className='px-3 py-1.5 text-right text-gray-500'>{p.pa_paid}</td>
-                  <td className='px-3 py-1.5 text-right text-gray-500'>{p.pl_player_nzb1 || '—'}</td>
-                  <td className='px-3 py-1.5'>
+                  <td className='px-3 row-cell text-right text-gray-400'>{p.a2_avg_rank ?? '—'}</td>
+                  {IS_DEV && <td className='px-3 row-cell text-right text-gray-500'>{p.pa_paid}</td>}
+                  <td className='px-3 row-cell text-right text-gray-500'>{p.pl_player_nzb1 || '—'}</td>
+                  <td className='px-3 row-cell'>
                     <Link href={`/player/${p.pl_plid1}`} className='text-blue-600 hover:underline'
                       onClick={() => saveBackNav(BACK_KEY)}>
                       {p.pl_name1}
                     </Link>
                   </td>
-                  <td className='px-3 py-1.5 text-right text-gray-500'>{p.pl_player_nzb2 || '—'}</td>
-                  <td className='px-3 py-1.5'>
+                  <td className='px-3 row-cell text-right text-gray-500'>{p.pl_player_nzb2 || '—'}</td>
+                  <td className='px-3 row-cell'>
                     <Link href={`/player/${p.pl_plid2}`} className='text-blue-600 hover:underline'
                       onClick={() => saveBackNav(BACK_KEY)}>
                       {p.pl_name2}
                     </Link>
                   </td>
-                  <td className='px-3 py-1.5 text-right font-medium'>
+                  <td className='px-3 row-cell text-right font-medium'>
                     {formatScoreValue(score_type, p.a2_score_avg)}
                   </td>
-                  <td className='px-3 py-1.5 text-right text-gray-500'>{p.a2_sessions}</td>
+                  <td className='px-3 row-cell text-right text-gray-500'>{p.a2_sessions}</td>
+                  <td className='px-3 row-cell text-right'>
+                    <Link href={`/player/${p.pl_plid1}?partner=${p.pl_plid2}`} className='text-xs text-blue-600 hover:underline'
+                      onClick={() => saveBackNav(BACK_KEY)}>
+                      Pair ›
+                    </Link>
+                  </td>
                 </tr>
               ))}
               {!loading && partnerships.length === 0 && (
-                <TableEmptyRow colSpan={8}
+                <TableEmptyRow colSpan={partnersColSpan}
                   message={(filter_name1 || filter_name2) ? `No partnerships found for "${filter_name1 || filter_name2}"` : 'No partnerships found'} />
               )}
             </tbody>

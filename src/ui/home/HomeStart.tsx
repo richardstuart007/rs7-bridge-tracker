@@ -3,24 +3,31 @@
 //==============================================================================================
 //  1) DESCRIPTION
 //    HomeStart — the home page's first tab: a player search, the person's starred players
-//    (My players) and the latest sessions.
+//    (My players, with their recent form) and the latest events.
 //
 //  2) NOTES
 //    My players come from /api/admin/players?plids=, so the figures match the Players tab.
+//    Their recent-form lines (one per scoring type) come from getRecentForm.
+//    Latest sessions lists events, not sessions: the rounds of one event (same date, club and
+//    event name) are one row, "N rounds"; it opens the event's summary, else round 1.
 //
 //  3) CHANGE HISTORY
 //    2026-12-13 — new component
+//    2026-12-14 — Latest sessions grouped by event ("N rounds"); My players show recent form
+//                 per scoring type; dates "Sat 12 Dec 2026"
 //==============================================================================================
 
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { saveBackNav } from 'rs7-shared/useBackNav'
-import { getSessionsPaged, SessionListRow } from '@/src/lib/actions/sessions'
+import { getLatestEvents, EventListRow } from '@/src/lib/actions/sessions'
+import { getRecentForm, RecentFormRow } from '@/src/lib/actions/players'
+import { formatSessionDate } from '@/src/lib/formatSessionDate'
+import { formatRecentForm } from '@/src/lib/formatRecentForm'
 import { HeaderTypeahead } from '@/src/ui/rankings/RankingsPageClient'
 import { MyPlayerStar } from '@/src/ui/shared/MyPlayerStar'
 import { useMyPlayers } from '@/src/ui/shared/useMyPlayers'
-import { formatScoreValue } from '@/src/ui/shared/ScoreTypeSelects'
 import { BACK_KEY, HOME_LATEST_SESSIONS_LIMIT } from '@/src/lib/constants'
 
 type MyPlayerRow = {
@@ -37,7 +44,7 @@ type PanelRow = {
   href:   string
   main:   string
   detail: string
-  end:    string
+  end:    string[]   // one or more lines at the right
   star?:  React.ReactNode
 }
 
@@ -46,7 +53,8 @@ export function HomeStart() {
   const { myPlids } = useMyPlayers()
   const [myPlayers, setMyPlayers] = useState<MyPlayerRow[]>([])
   const [myPlayersError, setMyPlayersError] = useState(false)
-  const [sessions, setSessions] = useState<SessionListRow[]>([])
+  const [recentForm, setRecentForm] = useState<RecentFormRow[]>([])
+  const [events, setEvents] = useState<EventListRow[]>([])
   const [loadingSessions, setLoadingSessions] = useState(true)
 
   const plidsParam = myPlids.join(',')
@@ -57,13 +65,16 @@ export function HomeStart() {
     //  loadMyPlayers — fetches the starred players' rows; no request when none are starred
     //--------------------------------------------------------------------------------------------
     async function loadMyPlayers() {
-      if (!plidsParam) { setMyPlayers([]); setMyPlayersError(false); return }
+      if (!plidsParam) { setMyPlayers([]); setRecentForm([]); setMyPlayersError(false); return }
       try {
-        const itemsPerPage = plidsParam.split(',').length
+        const plids = plidsParam.split(',').map(Number)
+        const itemsPerPage = plids.length
         const r = await fetch(`/api/admin/players?plids=${plidsParam}&excludeNzb0=false&itemsPerPage=${itemsPerPage}`)
         const data = await r.json()
+        const form = await getRecentForm(plids)
         if (cancelled) return
         setMyPlayers(data.rows ?? [])
+        setRecentForm(form)
         setMyPlayersError(!r.ok)
       } catch {
         if (!cancelled) setMyPlayersError(true)
@@ -75,12 +86,12 @@ export function HomeStart() {
 
   useEffect(() => {
     //--------------------------------------------------------------------------------------------
-    //  loadSessions — fetches the latest sessions, newest first
+    //  loadSessions — fetches the latest events, newest first
     //--------------------------------------------------------------------------------------------
     async function loadSessions() {
       try {
-        const { rows } = await getSessionsPaged(1, HOME_LATEST_SESSIONS_LIMIT)
-        setSessions(rows)
+        const rows = await getLatestEvents(HOME_LATEST_SESSIONS_LIMIT)
+        setEvents(rows)
       } finally {
         setLoadingSessions(false)
       }
@@ -98,17 +109,15 @@ export function HomeStart() {
       href:   `/player/${p.pl_plid}`,
       main:   p.pl_name,
       detail: [p.cl_club, p.pl_grade].filter(Boolean).join(' · '),
-      end:    Number(p.a1_avg_pct) > 0
-        ? `${formatScoreValue('MP', p.a1_avg_pct)} · ${p.a1_sessions} sessions`
-        : `${p.a1_sessions} sessions`,
+      end:    playerFormLines(p),
       star:   <MyPlayerStar plid={p.pl_plid} name={p.pl_name} />
     }))
-  const sessionRows: PanelRow[] = sessions.map(s => ({
-    key:    s.se_seid,
-    href:   `/session/${s.se_seid}`,
-    main:   s.se_event_name || 'Session',
-    detail: [s.cl_club, s.se_day_of_week].filter(Boolean).join(' · '),
-    end:    `${s.se_date} · ${s.se_score_type}`
+  const sessionRows: PanelRow[] = events.map(e => ({
+    key:    e.se_seid,
+    href:   `/session/${e.se_seid}`,
+    main:   e.se_event_name || 'Session',
+    detail: [e.cl_club, e.rounds > 1 ? `${e.rounds} rounds` : ''].filter(Boolean).join(' · '),
+    end:    [`${formatSessionDate(e.se_date)} · ${e.se_score_type}`]
   }))
   const playersMessage = myPlayersError
     ? 'Your players could not be loaded.'
@@ -139,6 +148,20 @@ export function HomeStart() {
     saveBackNav(BACK_KEY)
     router.push(`/player/${plid}`)
   }
+
+  //----------------------------------------------------------------------------------------------
+  //  playerFormLines — a starred player's right-hand lines: one recent-form line per scoring
+  //  type they play, or just their session count until the form has loaded
+  //  Params: p — the player's row
+  //  Returns: the lines
+  //----------------------------------------------------------------------------------------------
+  function playerFormLines(p: MyPlayerRow): string[] {
+    const formLines = recentForm
+      .filter(f => f.pl_plid === p.pl_plid)
+      .map(f => formatRecentForm(f.se_score_type, f.score_avg, f.recent_score_avg))
+    const lines = formLines.length > 0 ? formLines : [`${p.a1_sessions} sessions`]
+    return lines
+  }
 }
 
 //----------------------------------------------------------------------------------
@@ -162,7 +185,9 @@ function LinkPanel({ title, rows, emptyMessage }: { title: string; rows: PanelRo
                 <span className='block font-medium text-blue-600'>{r.main}</span>
                 <span className='block text-xs text-gray-500'>{r.detail}</span>
               </span>
-              <span className='whitespace-nowrap text-xs text-gray-600'>{r.end}</span>
+              <span className='whitespace-nowrap text-right text-xs text-gray-600'>
+                {r.end.map(line => <span key={line} className='block'>{line}</span>)}
+              </span>
             </Link>
           </li>
         ))}

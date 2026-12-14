@@ -78,16 +78,16 @@ export async function getAllPartners() {
 
 //----------------------------------------------------------------------------------
 //  getAllPlayerStats — every ta1_player_stats row plus the player name for a1_plid
-//  (1:1 lookup), ordered by plid, group, scoring
+//  (1:1 lookup), ordered by plid, group, period, scoring
 //----------------------------------------------------------------------------------
 export async function getAllPlayerStats() {
   const result = await table_query({
     caller: 'build-viewer/allPlayerStats',
     table: 'ta1_player_stats',
-    query: `SELECT pl_name, a1_plid, a1_group, a1_score_type, a1_sessions, a1_score_avg, a1_score_stddev
+    query: `SELECT pl_name, a1_plid, a1_group, a1_period, a1_score_type, a1_sessions, a1_score_avg, a1_score_stddev
             FROM ta1_player_stats
             LEFT JOIN tpl_players ON pl_plid = a1_plid
-            ORDER BY a1_plid, a1_group, a1_score_type`,
+            ORDER BY a1_plid, a1_group, a1_period, a1_score_type`,
     params: []
   })
   if (!result.ok) {
@@ -99,19 +99,19 @@ export async function getAllPlayerStats() {
 
 //----------------------------------------------------------------------------------
 //  getAllPartnerStats — every ta2_partner_stats row plus both player names for
-//  a2_paid (1:1 lookup via tpa_partners), ordered by paid, group, scoring
+//  a2_paid (1:1 lookup via tpa_partners), ordered by paid, group, period, scoring
 //----------------------------------------------------------------------------------
 export async function getAllPartnerStats() {
   const result = await table_query({
     caller: 'build-viewer/allPartnerStats',
     table: 'ta2_partner_stats',
     query: `SELECT p1.pl_name AS pl_name1, p2.pl_name AS pl_name2, a2_paid,
-                   a2_group, a2_score_type, a2_sessions, a2_score_avg, a2_score_stddev
+                   a2_group, a2_period, a2_score_type, a2_sessions, a2_score_avg, a2_score_stddev
             FROM ta2_partner_stats
             LEFT JOIN tpa_partners ON pa_paid = a2_paid
             LEFT JOIN tpl_players p1 ON p1.pl_plid = pa_plid1
             LEFT JOIN tpl_players p2 ON p2.pl_plid = pa_plid2
-            ORDER BY a2_paid, a2_group, a2_score_type`,
+            ORDER BY a2_paid, a2_group, a2_period, a2_score_type`,
     params: []
   })
   if (!result.ok) {

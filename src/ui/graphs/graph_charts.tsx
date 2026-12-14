@@ -63,7 +63,7 @@ export function MyLineChart({
     ...dataset,
     borderColor: dataset.borderColor || defaultBorderColors[index % defaultBorderColors.length],
     backgroundColor: 'transparent',
-    borderWidth: 1,
+    borderWidth: dataset.borderWidth ?? 1,
     tension: dataset.tension ?? 0.3,
     pointRadius: 2,
     pointHoverRadius: 6,

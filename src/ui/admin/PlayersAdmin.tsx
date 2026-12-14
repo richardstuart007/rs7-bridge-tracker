@@ -140,22 +140,22 @@ export default function PlayersAdmin() {
                 {players.map(({ pl_plid, pl_name, pl_player_nzb, cl_club, pl_rank, a1_sessions, a1_avg_pct, pl_tracked }) => (
                   <tr key={pl_plid}
                     className={`border-b border-gray-100 ${pl_tracked ? 'bg-green-50' : 'hover:bg-gray-50'}`}>
-                    <td className='py-1.5'>
+                    <td className='row-cell'>
                       <MyToggle inputName={`pl_tracked_${pl_plid}`} inputValue={pl_tracked}
                         disabled={toggling.has(pl_plid)}
                         onChange={() => toggle(pl_plid, pl_tracked)} />
                     </td>
-                    <td className='py-1.5 font-medium'>
+                    <td className='row-cell font-medium'>
                       <Link href={`/player/${pl_plid}`} className='text-blue-600 hover:underline'
                         onClick={() => saveBackNav(BACK_KEY)}>
                         {pl_name}
                       </Link>
                     </td>
-                    <td className='py-1.5 text-gray-500 text-xs'>{pl_player_nzb || '—'}</td>
-                    <td className='py-1.5 text-gray-500 text-xs'>{cl_club || '—'}</td>
-                    <td className='py-1.5 text-gray-500 text-xs'>{pl_rank || '—'}</td>
-                    <td className='py-1.5 text-right text-gray-600'>{a1_sessions}</td>
-                    <td className='py-1.5 text-right text-gray-600'>
+                    <td className='row-cell text-gray-500 text-xs'>{pl_player_nzb || '—'}</td>
+                    <td className='row-cell text-gray-500 text-xs'>{cl_club || '—'}</td>
+                    <td className='row-cell text-gray-500 text-xs'>{pl_rank || '—'}</td>
+                    <td className='row-cell text-right text-gray-600'>{a1_sessions}</td>
+                    <td className='row-cell text-right text-gray-600'>
                       {a1_avg_pct > 0 ? `${parseFloat(String(a1_avg_pct)).toFixed(2)}%` : '—'}
                     </td>
                   </tr>
