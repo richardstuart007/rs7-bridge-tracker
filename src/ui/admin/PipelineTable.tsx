@@ -37,6 +37,10 @@
 //    2026-12-14 — stats SQL previews and step text show the a1_period / a2_period ('all' /
 //                 '12m'); the saved To-date's localStorage key is rs7_br_pipeline_to_date
 //                 (was pipeline_to_date); table data rows use the row-cell height
+//    2026-12-24 — TAB_HELP and bookmarkSetupSteps moved to pipelineHelp.ts, shared with the
+//                 /owner/pipeline/help page
+//    2026-12-24 — Update tab (PipelineUpdateTab), first and open by default; formatPipDate moved
+//                 to pipelineFormat.ts and Copy bookmark to CopyBookmarkButton, shared with it
 //==============================================================================================
 
 import { useState, useEffect, useRef, Fragment } from 'react'
@@ -57,6 +61,10 @@ import {
   type StepStatus
 } from '@/src/lib/actions/pipelineStatus'
 import { TOURNAMENT_GROUP_SQL_EXPR, STATS_PERIOD_ALL, STATS_PERIOD_RECENT, RANKING_RECENT_MONTHS, SESSION_STORAGE_PREFIX, AKBC_CLUB_NZB, NZB_ORIGIN, AKBC_BOOKMARKLET_MAX_DAYS, NZB_BOOKMARKLET_DELAY_MS, NZB_BOOKMARKLET_DELAY_MIN_MS, TRACKED_BOOKMARKLET_MAX_SESSIONS } from '@/src/lib/constants'
+import { TAB_HELP, type Tab } from '@/src/ui/admin/pipelineHelp'
+import CopyBookmarkButton from '@/src/ui/admin/CopyBookmarkButton'
+import { formatPipDate } from '@/src/ui/admin/pipelineFormat'
+import PipelineUpdateTab, { type FinishStep } from '@/src/ui/admin/PipelineUpdateTab'
 
 type StepResult = { data: Record<string, unknown> | null; error: string | null }
 
@@ -65,9 +73,8 @@ type StepResult = { data: Record<string, unknown> | null; error: string | null }
 //
 const PIPELINE_TO_DATE_STORAGE_KEY = `${SESSION_STORAGE_PREFIX}pipeline_to_date`
 
-type Tab = 'overview' | 'akbc' | 'tracked' | 'finish'
-
 const TABS: { id: Tab; label: string }[] = [
+  { id: 'update',   label: 'Update' },
   { id: 'overview', label: 'Overview' },
   { id: 'akbc',     label: 'AKBC' },
   { id: 'tracked',  label: 'Tracked Players' },
@@ -75,74 +82,9 @@ const TABS: { id: Tab; label: string }[] = [
 ]
 
 //
-//  TAB_HELP — the "How to" popover text for each tab (what to do there, in order). Numbers come
-//  from the constants so the text follows them. TAB_HELP_PANEL_CLASS widens MyHelp's default
-//  max-w-md panel so the steps fit without wrapping every line.
+//  TAB_HELP_PANEL_CLASS — widens the How to panel past MyHelp's default max-w-md so the steps
+//  fit without wrapping every line. The text itself is TAB_HELP in pipelineHelp.ts
 //
-const TAB_HELP: Record<Tab, string> = {
-  overview: [
-    'The routine:',
-    '1. Click Start Run. This starts a new run, so the Summaries group today\'s work together. It also clears the staging tables (ts1/ts2), which are already built.',
-    '2. Go to the AKBC tab and follow its How to until the box says "up to date".',
-    '3. Go to the Tracked Players tab and follow its How to until the box says "all players checked".',
-    '4. Go to the Finish tab and click Run All.',
-    '5. Copy locallocal to prod with dbadmin.',
-    '',
-    'The AKBC / Tracked dates show the latest session stored for each. The To date only limits the server AKBC steps 1a–1c; the bookmark always stops at yesterday.',
-  ].join('\n'),
-  akbc: [
-    ...bookmarkSetupSteps('1e', 'Browser bookmarklet — AKBC', 'RS7 AKBC → local'),
-    `5. A box opens at the top right: this is the scrape. It lists up to ${AKBC_BOOKMARKLET_MAX_DAYS} days and updates each one as it goes, ${NZB_BOOKMARKLET_DELAY_MS / 1000} s apart unless you set another "Delay (s)". Busy days (100+ rows) are loaded from the master-points list, one session at a time.`,
-    '6. When the box says "Done … click the bookmark again to continue", click the bookmark again. Stop when it says "up to date".',
-    '7. If it says "Stopped", read the reason, then click the bookmark again; it carries on from where it stopped.',
-    '',
-    'Filling a missed stretch of days (the normal bookmark only goes forward from the latest stored day):',
-    'a. In row 1e set "Gap from" to the first missing day and click Run.',
-    'b. On the nzbridge tab click your AKBC bookmark; click again after each "Done" until it says "gap filled". "Gap from" moves on by itself and clears at the end, so the next click is the normal catch-up.',
-    'A gap fill skips days already searched. Turn on "Re-check done days" before clicking Run to search them again, e.g. for results posted late.',
-    'The "AKBC days" table shows every day: red = not searched yet, yellow = searched, no sessions.',
-    '',
-    'Each imported day adds a step 1 row to the Summary on this tab. 1a–1c (server scrape) are blocked by Cloudflare. 1d (import a saved page) is only a fallback, for pages under 100 rows.',
-  ].join('\n'),
-  tracked: [
-    ...bookmarkSetupSteps('2e', 'Browser bookmarklet — Tracked', 'RS7 Tracked → local'),
-    `5. A box opens at the top right: this is the scrape. It lists every tracked player and checks each one in turn. Under each player it fetches that player's missing sessions, up to ${TRACKED_BOOKMARKLET_MAX_SESSIONS} per click.`,
-    `6. When the box says "limit of ${TRACKED_BOOKMARKLET_MAX_SESSIONS} reached, click the bookmark again to continue", click the bookmark again. A full click takes a while (about 5 s per session at the normal delay) — leave the nzbridge tab open until it finishes; if it is closed early, what was already imported is kept. Stop when it says "all players checked".`,
-    '7. If it says "Stopped", read the reason, then click the bookmark again; it carries on from where it stopped.',
-    '',
-    'The Summary shows one row per player ("N on page, M missing") and a totals row for each click. Tracked players are added or removed at /owner/players. 2a–2c are blocked by Cloudflare.',
-  ].join('\n'),
-  finish: [
-    'Run this only after AKBC and Tracked are caught up.',
-    'Run All runs Partners, then Player Stats, then Partner Stats. The stats are rebuilt in full each time, so run it once at the end, not after every click.',
-    'Then copy locallocal to prod with dbadmin.',
-  ].join('\n'),
-}
-//----------------------------------------------------------------------------------
-//  bookmarkSetupSteps — How to steps 1–4, shared by the AKBC and Tracked tabs:
-//  install the bookmark once, save the row's settings with Run, open nzbridge in a new tab,
-//  click the bookmark there
-//  Params:
-//    num      — the row number, e.g. '1e'
-//    label    — the row label, e.g. 'Browser bookmarklet — AKBC'
-//    bookmark — the browser bookmark's name, e.g. 'RS7 AKBC → local'
-//  Returns: the four step lines
-//----------------------------------------------------------------------------------
-function bookmarkSetupSteps(num: string, label: string, bookmark: string): string[] {
-  const steps = [
-    'Setting up the bookmark (once only):',
-    `1. In row ${num} (${label}), click Copy bookmark.`,
-    `2. Add a browser bookmark named "${bookmark}" (or right-click → Edit an existing one), paste the copied text as its URL, and Save.`,
-    '',
-    `Settings: change "Delay (s)" in row ${num} and click Run; your next click on the bookmark uses it. Otherwise there is no need to click Run.`,
-    '',
-    'Running it:',
-    `3. Open a new tab and go to ${NZB_ORIGIN}.`,
-    '4. From that tab, click the bookmark, and accept if the browser asks.',
-  ]
-  return steps
-}
-
 const TAB_HELP_PANEL_CLASS ='absolute z-20 mt-1 p-3 bg-blue-50 border border-blue-200 rounded-md text-xs space-y-2 max-w-2xl shadow-md'
 
 //
@@ -284,20 +226,6 @@ function formatPipToDate(v: string | Date | null): string {
   return date
 }
 
-
-//----------------------------------------------------------------------------------------------
-//  formatPipDate — a pip_created timestamp as "YYYY/MM/DD HH:MM:SS" (24-hour, local time),
-//  replacing the locale-dependent toLocaleString() format
-//----------------------------------------------------------------------------------------------
-function formatPipDate(value: string): string {
-  const d = new Date(value)
-  function pad(num: number): string {
-    const padded = String(num).padStart(2, '0')
-    return padded
-  }
-  const formatted = `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
-  return formatted
-}
 
 //----------------------------------------------------------------------------------------------
 //  runStep — POSTs to a pipeline step URL and returns its JSON, throwing on a non-OK response.
@@ -715,7 +643,6 @@ function BookmarkStepRow({ bookmark, num, label, help, withGap = false, disabled
   const [recheck, setRecheck] = useState(false)
   const [saved, setSaved] = useState<BookmarkSettings | null>(null)
   const [saving, setSaving] = useState(false)
-  const [copied, setCopied] = useState(false)
   const [error, setError] = useState('')
 
   //
@@ -780,25 +707,7 @@ function BookmarkStepRow({ bookmark, num, label, help, withGap = false, disabled
     setSaving(false)
   }
 
-  //----------------------------------------------------------------------------------------------
-  //  handleCopy — copies the loader bookmark for this server to the clipboard
-  //----------------------------------------------------------------------------------------------
-  async function handleCopy() {
-    setCopied(false)
-    setError('')
-    try {
-      const response = await fetch(`/api/build/bookmark-loader?bookmark=${bookmark}`)
-      const json = await response.json() as { bookmarklet?: string; error?: string }
-      if (!response.ok || !json.bookmarklet) throw new Error(json.error ?? `HTTP ${response.status}`)
-      await navigator.clipboard.writeText(json.bookmarklet)
-      setCopied(true)
-    } catch (err) {
-      setError(`Could not copy the bookmark: ${String(err)}`)
-    }
-  }
-
   const showRecheck = withGap && from !== ''
-  const copyLabel = copied ? 'Copied' : 'Copy bookmark'
   const recheckName = `bookmark_recheck_${bookmark}`
   const savedRecheck = saved?.bm_recheck ? ', re-checking done days' : ''
   const savedMode = saved?.bm_from ? `gap fill from ${saved.bm_from}${savedRecheck}` : withGap ? 'normal catch-up' : 'all players'
@@ -829,10 +738,7 @@ function BookmarkStepRow({ bookmark, num, label, help, withGap = false, disabled
         <MyInputNumeric value={delay} onChange={v => setDelay(v ?? '')} min={NZB_BOOKMARKLET_DELAY_MIN_MS / 1000} clampOnBlur
           overrideClass='w-12 rounded border border-gray-300 px-1 py-0.5 text-xs h-auto md:h-auto' />
       </span>
-      <MyButton onClick={handleCopy}
-        overrideClass='ml-2 h-auto md:h-auto bg-transparent hover:bg-transparent text-blue-600 hover:text-blue-800 border border-blue-300 px-1.5 py-0.5 text-xs leading-none'>
-        {copyLabel}
-      </MyButton>
+      <CopyBookmarkButton bookmark={bookmark} onError={setError} />
     </>
   )
 
@@ -895,7 +801,7 @@ function StepTable({
 }
 
 export default function PipelineTable() {
-  const [activeTab, setActiveTab] = useState<Tab>('overview')
+  const [activeTab, setActiveTab] = useState<Tab>('update')
   const [refreshKey, setRefreshKey] = useState(0)
   const [results, setResults] = useState<Record<string, StepResult>>({})
   const [running, setRunning] = useState<string | null>(null)
@@ -1438,6 +1344,12 @@ export default function PipelineTable() {
   }
 
   const anyRunning = running !== null || runningAll !== null
+  const startError = results['start-run']?.error ?? null
+  const finishSteps: FinishStep[] = [
+    { step: 3, label: STEP_LABELS[3], active: running === 'partners',      error: results.partners?.error ?? null },
+    { step: 4, label: STEP_LABELS[4], active: running === 'stats-player',  error: results['stats-player']?.error ?? null },
+    { step: 5, label: STEP_LABELS[5], active: running === 'stats-partner', error: results['stats-partner']?.error ?? null },
+  ]
   const showClearToDate = pipelineToDate !== ''
   const tabHelpText = TAB_HELP[activeTab]
   const tabHelpTitle = `How to — ${TABS.find(t => t.id === activeTab)?.label ?? ''}`
@@ -1469,6 +1381,14 @@ export default function PipelineTable() {
         ))}
       </div>
       <MyHelp key={activeTab} label='How to' title={tabHelpTitle} text={tabHelpText} panelClass={TAB_HELP_PANEL_CLASS} />
+
+      {activeTab === 'update' && (
+        <PipelineUpdateTab
+          refreshKey={refreshKey} disabled={anyRunning}
+          onStartRun={handleStartRun} starting={running === 'start-run'} startError={startError}
+          onRunAll={runFinishPipeline} runningAll={runningAll === 'finish'} finishSteps={finishSteps}
+        />
+      )}
 
       {activeTab === 'overview' && (
       <>
