@@ -14,6 +14,7 @@
 //                 CONSISTENCY_MIN_SESSIONS, STATS_PERIOD_ALL / _RECENT, RANKING_RECENT_MONTHS)
 //                 and the functions that use them; CRON_SECRET row removed (crons are off)
 //    2026-12-15 — PLAYER_SUMMARY_OPEN_STORAGE_KEY added
+//    2026-12-25 — SNAPSHOT_EXPORT_* added (Snapshot Export tab)
 //==============================================================================================
 
 import ConstantsViewer, { ConstantSection } from '@/src/ui/owner/ConstantsViewer'
@@ -49,6 +50,10 @@ import {
   PLAYER_SEARCH_LIMIT,
   PLAYER_SEARCH_ALL_LIMIT,
   PIPELINE_RECENT_RUN_IDS_LIMIT,
+  SNAPSHOT_EXPORT_FOLDER,
+  SNAPSHOT_EXPORT_FILENAME,
+  SNAPSHOT_EXPORT_VERSION,
+  SNAPSHOT_EXPORT_TABLES,
   EARLIEST_DATA_DATE,
   CHART_TOP_N_PRESELECTED,
   ROWS_PER_PAGE,
@@ -145,6 +150,15 @@ const CONSTANTS_SECTIONS: ConstantSection[] = [
     ]
   },
   {
+    heading: 'Snapshot Export',
+    entries: [
+      { name: 'SNAPSHOT_EXPORT_FOLDER', value: SNAPSHOT_EXPORT_FOLDER, description: 'Snapshot Export tab: the folder in this project the file is written to. Not in git.', consumers: ['exportSnapshot.ts: exportSnapshot', 'SnapshotExport.tsx: SnapshotExport'] },
+      { name: 'SNAPSHOT_EXPORT_FILENAME', value: SNAPSHOT_EXPORT_FILENAME, description: 'Snapshot Export tab: the name of the file the mobile app imports.', consumers: ['exportSnapshot.ts: exportSnapshot', 'SnapshotExport.tsx: SnapshotExport'] },
+      { name: 'SNAPSHOT_EXPORT_VERSION', value: SNAPSHOT_EXPORT_VERSION, description: 'Snapshot Export tab: the import format version written as exp_version. Change it only together with the mobile app.', consumers: ['exportSnapshot.ts: exportSnapshot'] },
+      { name: 'SNAPSHOT_EXPORT_TABLES', value: SNAPSHOT_EXPORT_TABLES, description: 'Snapshot Export tab: the tables and columns in the file. Change them only together with the mobile app.', consumers: ['exportSnapshot.ts: exportSnapshot'] }
+    ]
+  },
+  {
     heading: 'Rankings',
     entries: [
       { name: 'MIN_RANKING_SESSIONS_MP', value: MIN_RANKING_SESSIONS_MP, description: 'Minimum MP sessions a player needs for a real precomputed rank (a1_avg_rank/a1_group_total/a1_pct_rank) — below this the rank is NULL rather than a number skewed by a small sample.', consumers: ['statsCompute.ts: computePlayerGroupStats', 'RankingsPageClient.tsx: RankingsPageClient'] },
@@ -231,6 +245,8 @@ const FUNCTION_DESCRIPTIONS: Record<string, string> = {
   'nzb-from-ts1sessions/route.ts: getRobotPlid': 'Looks up or creates the Robot placeholder player row.',
   'nzb-from-ts1sessions/route.ts: POST': 'Legacy manual route: scrapes ts1_sessions rows into ts2_results, pairing solo players with Robot.',
   'pipelineLog.ts: getRecentRunIds': 'Returns the most recent distinct run_ids from tpip_pipelinelog, most recent first.',
+  'exportSnapshot.ts: exportSnapshot': 'Writes every row of the exported tables to one JSON file for the mobile app; runs locally only.',
+  'SnapshotExport.tsx: SnapshotExport': 'Owner Snapshot Export tab — writes the mobile app\'s data file and shows what was written.',
   'HomePageClient.tsx: HomePageClient': 'Home page — Home / Players / Sessions / Rankings tabs.',
   'AppHeader.tsx: AppHeader': 'Header on the player and session pages: app name, Results up to, Find a player, Home link.',
   'player/[id]/page.tsx: generateMetadata': 'Browser tab title for a player page: APP_TITLE and the player name (and partner, on a partnership page).',
@@ -280,13 +296,13 @@ export default function ConstantsPage() {
       heading: 'Database',
       entries: [
         { name: 'POSTGRES_URL', value: process.env.POSTGRES_URL, description: 'Full Postgres connection string — the only DB var actually read by the app.', consumers: ['rs7-shared/src/tables/db.ts: createDbQueryHandler', 'rs7-shared/next.config.mjs (module scope)'] },
-        { name: 'POSTGRES_DATABASE_LOCATION', value: process.env.POSTGRES_DATABASE_LOCATION, description: 'Human-readable environment label (local/dev/prod) shown in the app header.', consumers: ['layout.tsx: RootLayout'] }
+        { name: 'POSTGRES_DATABASE_LOCATION', value: process.env.POSTGRES_DATABASE_LOCATION, description: 'Human-readable environment label (local/dev/prod) shown in the app header and after a snapshot export.', consumers: ['layout.tsx: RootLayout', 'exportSnapshot.ts: exportSnapshot'] }
       ]
     },
     {
       heading: 'Application Environment',
       entries: [
-        { name: 'NEXT_PUBLIC_APPENV_ISDEV', value: process.env.NEXT_PUBLIC_APPENV_ISDEV, description: 'Marks this environment as dev; gates every /owner route, is read by the app header, and shows the internal ID columns (Run ID on Player History and Home Sessions, partnership ID on Rankings) for local debugging.', consumers: ['layout.tsx: RootLayout', 'rs7-shared/src/UI/OwnerLayout.tsx: OwnerLayout', 'api/build/scrape/route.ts: checkCronAuth', 'api/cron/update-sessions/route.ts: checkCronAuth', 'ResultsHistory.tsx: ResultsHistoryTable', 'HomePageClient.tsx: HomePageClient', 'RankingsPageClient.tsx: RankingsPageClient'] },
+        { name: 'NEXT_PUBLIC_APPENV_ISDEV', value: process.env.NEXT_PUBLIC_APPENV_ISDEV, description: 'Marks this environment as dev; gates every /owner route, is read by the app header, and shows the internal ID columns (Run ID on Player History and Home Sessions, partnership ID on Rankings) for local debugging.', consumers: ['layout.tsx: RootLayout', 'rs7-shared/src/UI/OwnerLayout.tsx: OwnerLayout', 'api/build/scrape/route.ts: checkCronAuth', 'api/cron/update-sessions/route.ts: checkCronAuth', 'exportSnapshot.ts: exportSnapshot', 'ResultsHistory.tsx: ResultsHistoryTable', 'HomePageClient.tsx: HomePageClient', 'RankingsPageClient.tsx: RankingsPageClient'] },
         { name: 'NEXT_PUBLIC_APPENV_DBHANDLER', value: process.env.NEXT_PUBLIC_APPENV_DBHANDLER, description: 'Selects the DB connection handler in rs7-shared.', consumers: ['rs7-shared/src/tables/db.ts: createDbQueryHandler'] },
         { name: 'NEXT_PUBLIC_APPENV_LOG_I', value: process.env.NEXT_PUBLIC_APPENV_LOG_I, description: 'Enables/disables Info-level logging.', consumers: ['rs7-shared/src/tables/tableGeneric/write_logging.ts: write_logging'] }
       ]

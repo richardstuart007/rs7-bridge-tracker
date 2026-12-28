@@ -1,7 +1,7 @@
 //==============================================================================================
 //  1) DESCRIPTION
 //    Page — the /owner landing page. Renders rs7-shared's OwnerPage with tabs for Data
-//    (the ToolsPanel links), Logging, Cache, Dataflow, Constants, and Session Storage.
+//    (the ToolsPanel links), Snapshot Export, Logging, Cache, Dataflow, Constants, and Session Storage.
 //==============================================================================================
 
 import Link from 'next/link'
@@ -10,6 +10,7 @@ import OwnerTableCache from 'rs7-shared/OwnerTableCache'
 import OwnerTableLogging from 'rs7-shared/OwnerTableLogging'
 import DataflowTabs from '@/src/ui/dataflow/DataflowTabs'
 import ConstantsPage from '@/src/ui/owner/ConstantsPage'
+import SnapshotExport from '@/src/ui/owner/snapshotExport/SnapshotExport'
 import OwnerTableSessionStorage from 'rs7-shared/OwnerTableSessionStorage'
 
 const TOOLS = [
@@ -23,6 +24,7 @@ export default function Page() {
     <OwnerPage
       tabs={[
         { label: 'Data', content: <ToolsPanel /> },
+        { label: 'Snapshot Export', content: <SnapshotExport /> },
         { label: 'Logging', content: <OwnerTableLogging /> },
         { label: 'Cache', content: <OwnerTableCache /> },
         { label: 'Dataflow', content: <div className='p-6 md:p-8'><DataflowTabs /></div> },

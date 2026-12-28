@@ -212,6 +212,29 @@ export const PLAYER_SEARCH_ALL_LIMIT = 30
 //
 export const PIPELINE_RECENT_RUN_IDS_LIMIT = 10
 
+//
+//  /owner Snapshot Export tab (exportSnapshot.ts) — the file rs7-bridge-tracker-native
+//  imports. The folder is inside the project and not in git. The version, tables and columns are
+//  that app's "import format v1", which it checks exactly: change them only together with the app.
+//  '::float8' makes the driver return a number instead of a string, '::text' keeps a date from
+//  shifting with the time zone; the exported column name is the part before '::'.
+//  Left out on purpose: pl_tracked, a1_a1id, a2_a2id
+//
+export const SNAPSHOT_EXPORT_FOLDER = 'exported_data'
+export const SNAPSHOT_EXPORT_FILENAME = 'rs7-bridge-tracker-snapshot.json'
+export const SNAPSHOT_EXPORT_VERSION = 1
+export const SNAPSHOT_EXPORT_TABLES: { table: string; columns: string[] }[] = [
+  { table: 'tpl_players', columns: ['pl_plid', 'pl_name', 'pl_player_nzb', 'pl_rank', 'pl_grade', 'pl_rating::float8', 'pl_a_points::float8', 'pl_b_points::float8', 'pl_c_points::float8', 'pl_club_nzb'] },
+  { table: 'tse_sessions', columns: ['se_seid', 'se_date::text', 'se_day_of_week', 'se_score_type', 'se_run_id', 'se_event_name', 'se_tournament', 'se_event_type', 'se_is_summary', 'se_club_nzb'] },
+  { table: 'tre_results', columns: ['re_reid', 're_seid', 're_paid', 're_score_value::float8'] },
+  { table: 'tpa_partners', columns: ['pa_paid', 'pa_plid1', 'pa_plid2'] },
+  { table: 'ta1_player_stats', columns: ['a1_plid', 'a1_group', 'a1_period', 'a1_score_type', 'a1_sessions', 'a1_score_avg::float8', 'a1_score_stddev::float8', 'a1_avg_rank', 'a1_group_total', 'a1_pct_rank::float8'] },
+  { table: 'ta2_partner_stats', columns: ['a2_paid', 'a2_group', 'a2_period', 'a2_score_type', 'a2_sessions', 'a2_score_avg::float8', 'a2_score_stddev::float8', 'a2_avg_rank', 'a2_group_total'] },
+  { table: 'tcl_clubs', columns: ['cl_club_nzb', 'cl_club'] },
+  { table: 'tgr_grades', columns: ['gr_grid', 'gr_grade'] },
+  { table: 'trk_ranks', columns: ['rk_rkid', 'rk_rank'] },
+  { table: 'tet_event_types', columns: ['et_etid', 'et_event_type'] }
+]
 
 //
 //  Earliest date the app's data begins — the min bound on every session/result date picker
