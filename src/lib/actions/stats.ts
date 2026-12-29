@@ -2,7 +2,7 @@
 
 //==============================================================================================
 //  1) DESCRIPTION
-//    rebuildAllStats / rebuildPlayerStats / rebuildPartnerStats — recompute
+//    rebuildPlayerStats / rebuildPartnerStats — recompute
 //    ta1_player_stats and/or ta2_partner_stats for every tournament group (A/B/C plus
 //    'all') via upsert, logging each group computation as its own sub-step under
 //    pipeline step 4 (player) or step 5 (partner).
@@ -11,39 +11,29 @@
 //      forceNewRun — allocate a fresh pip_run_id instead of reusing the current run's
 //                    (default false)
 //
-//    Returns (rebuildAllStats):
-//      player_rows  — total ta1_player_stats rows upserted across all groups
-//      partner_rows — total ta2_partner_stats rows upserted across all groups
-//      groups       — per-group row counts, keyed `player-<grp>` / `partner-<grp>`
-//    rebuildPlayerStats / rebuildPartnerStats return the matching half of that shape.
+//    Returns:
+//      player_rows / partner_rows — total ta1_player_stats / ta2_partner_stats rows upserted
+//                                   across all groups
+//      groups — per-group row counts, keyed `player-<grp>` / `partner-<grp>`
 //
 //  2) NOTES
-//    `groups` is keyed the same way PipelineTable.tsx's STATS_SUB_ROWS is, so the UI can
-//    fill all 8 sub-rows' Processed column from one call whether it was triggered by
-//    "Run All"/"Finish Pipeline" or an individual button. Each group computation is
+//    `groups` is keyed 'player-a' … 'partner-all'. Each group computation is
 //    logged as a separate sub-step (a/b/c/d ↔ Group A/B/C/All) rather than one aggregate
 //    row.
 //
-//    rebuildPlayerStats + rebuildPartnerStats have their own cron routes
-//    (/api/build/stats-player, /api/build/stats-partner) so a slow half can't starve the
-//    other's maxDuration. rebuildAllStats stays the combined path for the manual /
-//    `npm run localprod` full run (/api/build/stats, cron/update-sessions).
+//    Each has its own route (/api/build/stats-player, /api/build/stats-partner) so a slow half
+//    can't starve the other's maxDuration.
 //
 //  3) CHANGE HISTORY
 //    2026-08-31 — split rebuildAllStats into rebuildPlayerStats + rebuildPartnerStats
 //                 (each with its own cron route); rebuildAllStats now just calls both.
 //                 Collapsed PLAYER_SUB_STEP/PARTNER_SUB_STEP into one GROUP_SUB_STEP map.
+//    2026-12-29 — rebuildAllStats removed (nothing called it any more)
 //==============================================================================================
 
 import { logPipelineStep, resolvePipRunId } from '@/src/lib/actions/pipelineLog'
 import { computePlayerGroupStats, computePartnerGroupStats } from '@/src/lib/actions/statsCompute'
 import { TOURNAMENT_GROUPS } from '@/src/lib/constants'
-
-export type RebuildAllStatsResult = {
-  player_rows:  number
-  partner_rows: number
-  groups:       Record<string, number>
-}
 
 export type RebuildPlayerStatsResult = {
   player_rows: number
@@ -103,20 +93,4 @@ export async function rebuildPartnerStats(forceNewRun = false): Promise<RebuildP
   }
 
   return { partner_rows, groups }
-}
-
-//----------------------------------------------------------------------------------
-//  rebuildAllStats — the combined player + partner recompute (manual / localprod
-//  full-run path); daily crons hit rebuildPlayerStats / rebuildPartnerStats separately
-//----------------------------------------------------------------------------------
-export async function rebuildAllStats(forceNewRun = false): Promise<RebuildAllStatsResult> {
-  const playerResult  = await rebuildPlayerStats(forceNewRun)
-  const partnerResult = await rebuildPartnerStats(false)
-
-  const result = {
-    player_rows:  playerResult.player_rows,
-    partner_rows: partnerResult.partner_rows,
-    groups:       { ...playerResult.groups, ...partnerResult.groups }
-  }
-  return result
 }

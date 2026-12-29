@@ -7,8 +7,8 @@ Replace raw native controls with rs7-shared components (FilterPlid)
 - [x] 1. Plan file with the replacement table (below)
 - [x] 2. Replace FilterPlid's raw checkboxes with MyToggle (user update 2026-12-11: rs7-shared is not changing; a row checkbox → MyToggle)
 - [x] 3. npx tsc --noEmit — clean
-- [ ] 4. STOP: user tests every page using FilterPlid
-- [ ] 5. STOP: user types #commit
+- [x] (closed, see Closed) 4. STOP: user tests every page using FilterPlid
+- [x] (closed, see Closed) 5. STOP: user types #commit
 
 ### Replacement table
 
@@ -29,6 +29,11 @@ Callers of FilterPlid: src/ui/player/PartnersTable.tsx:264, src/ui/player/Player
 4. No "● Select tracked (N)" shortcut slot.
 5. Always expanded (CONSUMING_PROJECTS.md: "for dedicated form space; use MySelectMulti instead for a collapsed filter-bar control"). FilterPlid is a dropdown sitting above a table column.
 6. Adds a "Show Selected First" button and an "N items selected" line (both can be turned off with props).
+
+## Closed
+Closed 2026-12-29 at the user's request:
+- Committed 2026-12-12 (`66bf6fe`). `src/` has no raw button, input, select or textarea left.
+- FilterPlid is now used only in the player results (ResultsHistory). The test list below was never reported back.
 
 ## Changes
 ### src/ui/shared/FilterPlid.tsx

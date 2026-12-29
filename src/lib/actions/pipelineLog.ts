@@ -4,7 +4,6 @@ import { table_query } from 'rs7-shared/table_query'
 import { table_write } from 'rs7-shared/table_write'
 import { table_truncate } from 'rs7-shared/table_truncate'
 import { write_logging } from 'rs7-shared/write_logging'
-import { PIPELINE_RECENT_RUN_IDS_LIMIT } from '@/src/lib/constants'
 
 export type PipelineStatus = {
   pip_pipid:        number
@@ -65,8 +64,8 @@ export async function resolvePipRunId(step: number, forceNewRun: boolean): Promi
 
 //----------------------------------------------------------------------------------
 //  nextPipBatch — the next free pip_batch for one step of one run: MAX(pip_batch) + 1,
-//  or 1 when the step has no rows yet. Used by the 1d Import saved page step so each
-//  import gets its own Summary row instead of sharing a cron batch's number.
+//  or 1 when the step has no rows yet. Used by the AKBC bookmark's import so each
+//  import gets its own row instead of sharing a cron batch's number.
 //  Params:
 //    run_id — the pipeline run
 //    step   — the pipeline step (1 for the AKBC import)
@@ -165,27 +164,8 @@ export async function startPipelineRun(toDate?: string, truncateStaging = false)
 }
 
 //----------------------------------------------------------------------------------
-//  getRecentRunIds — last 5 distinct run_ids, most recent first
-//----------------------------------------------------------------------------------
-export async function getRecentRunIds(): Promise<number[]> {
-  const result = await table_query({
-    caller: 'pipelineLog/getRecentRunIds',
-    table: 'tpip_pipelinelog',
-    query:  `SELECT DISTINCT pip_run_id FROM tpip_pipelinelog ORDER BY pip_run_id DESC LIMIT ${PIPELINE_RECENT_RUN_IDS_LIMIT}`,
-    params: [],
-    skipCache: true
-  })
-  if (!result.ok) {
-    write_logging({ lg_functionname: 'getRecentRunIds', lg_caller: 'pipelineLog/getRecentRunIds', lg_msg: 'Failed to read recent run_ids: ' + result.error, lg_severity: 'E' })
-    return []
-  }
-  const rows = result.data as { pip_run_id: number }[]
-  return rows.map(r => r.pip_run_id)
-}
-
-//----------------------------------------------------------------------------------
 //  getPipelineRunStatus — latest row per (step, batch, sub_step, sub_sub) within one
-//  run_id, for the "Pipeline Jobs" summary. `batch` is the AKBC slot / Tracked batch
+//  run_id, for the Scrape tab. `batch` is the AKBC slot / Tracked batch
 //  (0 = none); `sub_step` the stats group (NULL for steps 0-3); `sub_sub` a tracked
 //  player. So step 2 batch 3 returns its "Tracked batch 3" summary row (sub_step NULL,
 //  sub_sub NULL) plus one row per player (sub_sub 01..05).

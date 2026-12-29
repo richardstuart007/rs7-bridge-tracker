@@ -1,14 +1,13 @@
 //==============================================================================================
 //  1) DESCRIPTION
-//    pipelineHelp — the one copy of the data update instructions, used by both:
-//      TAB_HELP            — the "How to" popover text for each /owner/pipeline tab
+//    pipelineHelp — the one copy of the data update instructions:
 //      PIPELINE_HELP_PAGE  — the sections of the /owner/pipeline/help page, in order
-//      UPDATE_STEPS        — the Update tab's step titles and instructions
+//      UPDATE_STEPS        — the Scrape tab's step titles and one-line summaries, with the full text for Help
 //    All are put together from the same line lists below, so they can't disagree.
 //
 //  2) NOTES
-//    Plain data, no 'use client': the help page is a server component and PipelineTable a client
-//    one. Day, session and delay numbers come from the constants so the text follows them.
+//    Plain data, no 'use client': the help page is a server component and the Scrape tab a
+//    client one. Day, session and delay numbers come from the constants so the text follows them.
 //    COPY_LINES describes rs7-dbadmin's "Bridge Tracker → Prod" tab; its table list is
 //    BRIDGE_TRACKER_PROMOTE_TABLES in that project. Update both together.
 //
@@ -17,13 +16,24 @@
 //                 dbadmin tab; bookmark setup and running are numbered separately
 //    2026-12-24 — UPDATE_STEPS / UPDATE_COPY_TEXT for the new Update tab; the routine is built
 //                 from UPDATE_STEPS and points to that tab
+//    2026-12-29 — bookmark setup sections removed (the bookmarks are installed; Claude recreates
+//                 one from /api/build/bookmark-loader); no Overview text
+//    2026-12-29 — UPDATE_STEPS: one-line summaries, no Check step, the copy to prod included
+//                 (UPDATE_COPY_TEXT removed); TAB_HELP has no Update text; bookmark names
+//                 without 1e / 2e; copy to prod without the Check button
+//    2026-12-29 — new wording for loading AKBC and tracked players; no AKBC "How to" and no text
+//                 for rows 1a–1d, which were removed; steps 2 and 3 titled "Scrape … from nzbridge",
+//                 step 4 "Rebuild statistics (Players & Partners)"
+//    2026-12-29 — TAB_HELP and the "What to ignore" section removed with the AKBC, Tracked
+//                 Players and Finish tabs; the text points to the History tab
+//    2026-12-29 — the Update tab is called "Scrape"; no delay setting; "Gap from" is in AKBC days;
+//                 step 4 has no summary line
+//    2026-12-29 — "If AKBC days were missed" removed with the gap fill
 //==============================================================================================
 
 import {
   NZB_ORIGIN, AKBC_BOOKMARKLET_MAX_DAYS, NZB_BOOKMARKLET_DELAY_MS, TRACKED_BOOKMARKLET_MAX_SESSIONS
 } from '@/src/lib/constants'
-
-export type Tab = 'update' | 'overview' | 'akbc' | 'tracked' | 'finish'
 
 export type HelpSection = { title: string; text: string }
 
@@ -31,64 +41,54 @@ export type HelpSection = { title: string; text: string }
 //  The user's own bookmark names and the bookmarks folder they are in
 //
 const BOOKMARK_FOLDER = 'Bridgeschool/NZB Scraping'
-const AKBC_BOOKMARK = '1e AKBC scrape'
-const TRACKED_BOOKMARK = '2e Players scrape'
+const AKBC_BOOKMARK = 'AKBC scrape'
+const TRACKED_BOOKMARK = 'Players scrape'
 
 //
-//  UPDATE_STEPS — the steps of the Update tab, whose text is also the routine below
+//  UPDATE_STEPS — the steps of the Scrape tab: summary is the one line shown there, text the full
+//  instruction in the Help page's routine
 //
+const AKBC_TEXT = `Whilst on nzbridge tab, in your bookmarks open ${BOOKMARK_FOLDER} and click "${AKBC_BOOKMARK}" until the box says "up to date".`
+const TRACKED_TEXT = `Whilst on nzbridge tab, in your bookmarks open ${BOOKMARK_FOLDER} and click "${TRACKED_BOOKMARK}" until the box says "all players checked".`
+
 export const UPDATE_STEPS = {
   start: {
     title: 'Start',
-    text: 'Click Start Run. This starts a new run, so the Summaries group today\'s work together. It also clears the staging tables (ts1/ts2), which are already built.',
+    summary: 'Starts a new run and clears the staging tables.',
+    text: 'Click Start Run. This starts a new run, so "Pipeline runs" on the History tab groups today\'s work together. It also clears the staging tables (ts1/ts2), which are already built.',
   },
-  akbc: {
-    title: 'Load AKBC',
-    text: `In your bookmarks, open ${BOOKMARK_FOLDER}. On an nzbridge tab, click "${AKBC_BOOKMARK}" until the box says "up to date".`,
-  },
-  tracked: {
-    title: 'Load tracked players',
-    text: `In your bookmarks, open ${BOOKMARK_FOLDER}. On the nzbridge tab, click "${TRACKED_BOOKMARK}" until the box says "all players checked".`,
-  },
+  akbc: { title: 'Scrape AKBC from nzbridge', summary: AKBC_TEXT, text: AKBC_TEXT },
+  tracked: { title: 'Scrape tracked players from nzbridge', summary: TRACKED_TEXT, text: TRACKED_TEXT },
   finish: {
-    title: 'Finish',
+    title: 'Rebuild statistics (Players & Partners)',
     text: 'Click Run All, once both loads are caught up.',
   },
-  check: {
-    title: 'Check',
-    text: 'Check the results in the local app, e.g. the latest sessions and the rankings.',
+  copy: {
+    title: 'Copy to production',
+    summary: 'In rs7-dbadmin, "Bridge Tracker → Prod" tab.',
+    text: 'In rs7-dbadmin, "Bridge Tracker → Prod" tab, click Copy to Prod.',
   },
 }
 
-//
-//  UPDATE_COPY_TEXT — the Update tab's last step: a reminder only, nothing there does the copy
-//
-export const UPDATE_COPY_TEXT = 'Now copy local to production.'
-
 const ROUTINE_LINES = [
   ...Object.values(UPDATE_STEPS).map((s, i) => `${i + 1}. ${s.title}: ${s.text}`),
-  '6. Copy to prod: in rs7-dbadmin, "Bridge Tracker → Prod" tab, click Check, then Copy to Prod.',
+  '',
+  'The figures on the Scrape tab refresh when you come back from the nzbridge tab.',
 ]
 
 const AKBC_RUN_LINES = [
   ...bookmarkRunSteps(AKBC_BOOKMARK),
-  `3. A box opens at the top right: this is the scrape. It lists up to ${AKBC_BOOKMARKLET_MAX_DAYS} days and updates each one as it goes, ${NZB_BOOKMARKLET_DELAY_MS / 1000} s apart unless you set another "Delay (s)". Busy days (100+ rows) are loaded from the master-points list, one session at a time.`,
+  `3. A box opens at the top right: this is the scrape. It lists up to ${AKBC_BOOKMARKLET_MAX_DAYS} days and updates each one as it goes, ${NZB_BOOKMARKLET_DELAY_MS / 1000} s apart. It starts with the last day already searched, in case that day was not finished. Busy days (100+ rows) are loaded from the master-points list, one session at a time.`,
   '4. When the box says "Done … click the bookmark again to continue", click the bookmark again. Stop when it says "up to date".',
-  '5. If it says "Stopped", read the reason, then click the bookmark again; it carries on from where it stopped. If it says a day is "only partly loaded", use "Gap from" with that day.',
+  '5. If it says "Stopped", read the reason, then click the bookmark again; it carries on from where it stopped.',
+  'Each imported day is listed in "AKBC days" and "Pipeline runs" on the History tab.',
 ]
 
 const TRACKED_RUN_LINES = [
   ...bookmarkRunSteps(TRACKED_BOOKMARK),
   `3. A box opens at the top right: this is the scrape. It lists every tracked player and checks each one in turn. Under each player it fetches that player's missing sessions, up to ${TRACKED_BOOKMARKLET_MAX_SESSIONS} per click.`,
-  `4. When the box says "limit of ${TRACKED_BOOKMARKLET_MAX_SESSIONS} reached, click the bookmark again to continue", click the bookmark again. A full click takes a while (about 5 s per session at the normal delay) — leave the nzbridge tab open until it finishes; if it is closed early, what was already imported is kept. Stop when it says "all players checked".`,
+  `4. When the box says "limit of ${TRACKED_BOOKMARKLET_MAX_SESSIONS} reached, click the bookmark again to continue", click the bookmark again. A full click takes a while (about 5 s per session) — leave the nzbridge tab open until it finishes; if it is closed early, what was already imported is kept. Stop when it says "all players checked".`,
   '5. If it says "Stopped", read the reason, then click the bookmark again; it carries on from where it stopped.',
-]
-
-const GAP_LINES = [
-  'The normal bookmark only goes forward from the latest stored day, so a missed stretch needs a gap fill. On the AKBC tab, the "AKBC days" table shows every day: red = not searched yet, yellow = searched, no sessions.',
-  'a. In row 1e set "Gap from" to the first missing day and click Run.',
-  `b. On the nzbridge tab click "${AKBC_BOOKMARK}"; click again after each "Done" until it says "gap filled". "Gap from" moves on by itself and clears at the end, so the next click is the normal catch-up.`,
-  'A gap fill skips days already searched. Turn on "Re-check done days" before clicking Run to search them again, e.g. for results posted late.',
 ]
 
 const FINISH_LINES = [
@@ -98,82 +98,23 @@ const FINISH_LINES = [
 
 const COPY_LINES = [
   '1. Open rs7-dbadmin and go to the "Bridge Tracker → Prod" tab.',
-  '2. Click Check. It compares the tables on both sides and shows the row counts and the latest session date for local and prod. If any table definition differs, the copy is blocked until they match.',
-  '3. Click Copy to Prod and confirm. Each prod table is emptied and refilled from local, so anything that exists only on prod is removed.',
-  '4. Every table should show OK. If it stops at a table, that table may be empty or incomplete on prod: fix the problem, then Check and Copy to Prod again.',
+  '2. Click Copy to Prod and confirm. Each prod table is dropped and created again from local, so anything that exists only on prod is removed.',
+  '3. It then compares both sides and shows any table that failed. That table may be missing or incomplete on prod: fix the problem, then copy it again.',
   '',
   'Copied: tpl_players, tse_sessions, tre_results, tpa_partners, ta1_player_stats, ta2_partner_stats, tcl_clubs, tgr_grades, trk_ranks, tet_event_types, tpip_pipelinelog.',
   'Not copied: ts1_sessions and ts2_results (staging) and xlg_logging (logs). Prod does not need them.',
 ]
-
-const IGNORE_LINES = [
-  'AKBC tab: steps 1a–1c, and its Run All.',
-  'Tracked Players tab: steps 2a–2c, and its Run All.',
-  'These are the old server scrape, which Cloudflare blocks. The only Run All to use is the one on the Update tab (the Finish tab\'s is the same).',
-  '1d (import a saved page) is only a fallback, for pages under 100 rows.',
-]
-
-//
-//  TAB_HELP — the "How to" popover text for each tab (what to do there, in order)
-//
-export const TAB_HELP: Record<Tab, string> = {
-  update: [
-    'Work down the steps on this tab. The figures refresh when you come back from the nzbridge tab.',
-    'The Help button at the top opens the full instructions in a new browser tab, including the one-time bookmark setup.',
-    'The other tabs show the detail and are for fixing problems, e.g. filling missed AKBC days on the AKBC tab.',
-  ].join('\n'),
-  overview: [
-    'The routine (all on the Update tab):',
-    ...ROUTINE_LINES,
-    '',
-    'The Help button at the top opens the full instructions in a new browser tab.',
-    '',
-    'The AKBC / Tracked dates show the latest session stored for each. The To date only limits the server AKBC steps 1a–1c; the bookmark always stops at yesterday.',
-  ].join('\n'),
-  akbc: [
-    ...bookmarkSetupSteps('1e', 'Browser bookmarklet — AKBC', AKBC_BOOKMARK),
-    '',
-    'Running it:',
-    ...AKBC_RUN_LINES,
-    '',
-    'Filling a missed stretch of days:',
-    ...GAP_LINES,
-    '',
-    'Each imported day adds a step 1 row to the Summary on this tab.',
-    '',
-    'What to ignore:',
-    ...IGNORE_LINES,
-  ].join('\n'),
-  tracked: [
-    ...bookmarkSetupSteps('2e', 'Browser bookmarklet — Tracked', TRACKED_BOOKMARK),
-    '',
-    'Running it:',
-    ...TRACKED_RUN_LINES,
-    '',
-    'The Summary shows one row per player ("N on page, M missing") and a totals row for each click. Tracked players are added or removed at /owner/players. 2a–2c are blocked by Cloudflare.',
-  ].join('\n'),
-  finish: [
-    ...FINISH_LINES,
-    '',
-    'Then copy to prod:',
-    ...COPY_LINES,
-  ].join('\n'),
-}
 
 //
 //  PIPELINE_HELP_PAGE — the /owner/pipeline/help sections: the routine first, then each part in
 //  the order it is done, then the rarely needed parts
 //
 export const PIPELINE_HELP_PAGE: HelpSection[] = [
-  { title: 'The routine — every time', text: ['Do steps 1–5 on locallocal, from the Update tab on the Pipeline page.', '', ...ROUTINE_LINES].join('\n') },
-  { title: 'Step 2 — Load AKBC', text: AKBC_RUN_LINES.join('\n') },
-  { title: 'Step 3 — Load tracked players', text: TRACKED_RUN_LINES.join('\n') },
-  { title: 'Step 4 — Finish', text: FINISH_LINES.join('\n') },
-  { title: 'Step 6 — Copy to prod', text: COPY_LINES.join('\n') },
-  { title: 'If AKBC days were missed', text: GAP_LINES.join('\n') },
-  { title: 'What to ignore on the Pipeline page', text: IGNORE_LINES.join('\n') },
-  { title: 'Bookmark setup, once only — AKBC (AKBC tab)', text: bookmarkSetupSteps('1e', 'Browser bookmarklet — AKBC', AKBC_BOOKMARK).join('\n') },
-  { title: 'Bookmark setup, once only — Tracked (Tracked Players tab)', text: bookmarkSetupSteps('2e', 'Browser bookmarklet — Tracked', TRACKED_BOOKMARK).join('\n') },
+  { title: 'The routine — every time', text: ['Do steps 1–4 on locallocal, from the Scrape tab on the Pipeline page.', '', ...ROUTINE_LINES].join('\n') },
+  { title: 'Step 2 — Scrape AKBC from nzbridge', text: AKBC_RUN_LINES.join('\n') },
+  { title: 'Step 3 — Scrape tracked players from nzbridge', text: TRACKED_RUN_LINES.join('\n') },
+  { title: 'Step 4 — Rebuild statistics (Players & Partners)', text: FINISH_LINES.join('\n') },
+  { title: 'Step 5 — Copy to prod', text: COPY_LINES.join('\n') },
 ]
 
 //----------------------------------------------------------------------------------
@@ -185,25 +126,6 @@ function bookmarkRunSteps(bookmark: string): string[] {
   const steps = [
     `1. Open a new tab and go to ${NZB_ORIGIN}.`,
     `2. From that tab, open ${BOOKMARK_FOLDER} in your bookmarks, click "${bookmark}", and accept if the browser asks.`,
-  ]
-  return steps
-}
-
-//----------------------------------------------------------------------------------
-//  bookmarkSetupSteps — installing one bookmark (once only) and changing its settings
-//  Params:
-//    num      — the row number, e.g. '1e'
-//    label    — the row label, e.g. 'Browser bookmarklet — AKBC'
-//    bookmark — the browser bookmark's name, e.g. '1e AKBC scrape'
-//  Returns: the setup lines
-//----------------------------------------------------------------------------------
-function bookmarkSetupSteps(num: string, label: string, bookmark: string): string[] {
-  const steps = [
-    'Setting up the bookmark (once only):',
-    `1. In row ${num} (${label}), or on the Update tab, click Copy bookmark.`,
-    `2. In the ${BOOKMARK_FOLDER} bookmarks folder, add a bookmark named "${bookmark}" (or right-click → Edit the existing one), paste the copied text as its URL, and Save.`,
-    '',
-    `Settings: change "Delay (s)" in row ${num} and click Run; your next click on the bookmark uses it. Otherwise there is no need to click Run.`,
   ]
   return steps
 }

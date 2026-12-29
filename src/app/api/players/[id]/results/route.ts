@@ -23,6 +23,7 @@
 //                 scoring → score_type, partner_nzb → partner_player_nzb
 //    2026-12-14 — rows carry place (RANK in the session, ties shared) and pairs (pairs in
 //                 the session), for the Place column
+//    2026-12-29 — rows carry se_data_code (bad data)
 //==============================================================================================
 
 import { NextRequest, NextResponse } from 'next/server'
@@ -72,6 +73,7 @@ export async function GET(
         se_tournament    AS tournament,
         se_event_type    AS event_type,
         se_is_summary    AS is_summary,
+        se_data_code,
         CASE WHEN se_score_type = 'MP' THEN re_score_value END AS percentage,
         CASE WHEN se_score_type = 'VP' THEN re_score_value END AS vp,
         CASE WHEN se_score_type = 'XIMP' THEN re_score_value END AS ximp,

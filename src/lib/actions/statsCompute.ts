@@ -3,7 +3,7 @@
 import { table_query } from 'rs7-shared/table_query'
 import { write_logging } from 'rs7-shared/write_logging'
 import {
-  TOURNAMENT_GROUP_SQL_EXPR,
+  TOURNAMENT_GROUP_SQL_EXPR, COUNTED_SESSION_SQL,
   MIN_RANKING_SESSIONS_MP, MIN_RANKING_SESSIONS_VP, MIN_RANKING_SESSIONS_XIMP,
   MIN_RANKING_SESSIONS_PARTNER_MP, MIN_RANKING_SESSIONS_PARTNER_VP, MIN_RANKING_SESSIONS_PARTNER_XIMP,
   STATS_PERIOD_ALL, STATS_PERIOD_RECENT, RANKING_RECENT_MONTHS
@@ -54,8 +54,7 @@ function periodDateSql(period: string): string {
 //  computePlayerGroupStats — (re)computes ta1_player_stats for one tournament group
 //  ('A'/'B'/'C') or 'all', for both stats periods. Upsert on (a1_plid, a1_group,
 //  a1_period, a1_score_type) so each group can be re-run independently with no truncate
-//  needed first. Shared by /api/players/recalculate (one group per call) and
-//  rebuildPlayerStats() (all groups in one batch).
+//  needed first. Called by rebuildPlayerStats() for each group.
 //  Params: grp — 'A' / 'B' / 'C' / 'all'
 //  Returns: inserted — rows upserted over both periods; inputRecs — results counted for
 //           the group (all period)
@@ -69,7 +68,7 @@ export async function computePlayerGroupStats(grp: string): Promise<{ inserted: 
             FROM tre_results
             JOIN tse_sessions ON se_seid = re_seid
             JOIN tpa_partners ON pa_paid = re_paid
-            WHERE se_is_summary IS NOT TRUE
+            WHERE ${COUNTED_SESSION_SQL}
             ${isAll ? '' : `AND ${GRP_EXPR} = $1`}`,
     params: isAll ? [] : [grp]
   })
@@ -89,7 +88,7 @@ export async function computePlayerGroupStats(grp: string): Promise<{ inserted: 
 
 //----------------------------------------------------------------------------------
 //  computePlayerGroupPeriodStats — one group and one period of computePlayerGroupStats:
-//  upserts the averages, then precomputes the ranks
+//  zeroes the old figures, upserts the averages, then precomputes the ranks
 //  Params: grp — 'A' / 'B' / 'C' / 'all'; period — STATS_PERIOD_ALL / STATS_PERIOD_RECENT
 //  Returns: the number of rows upserted
 //----------------------------------------------------------------------------------
@@ -98,24 +97,23 @@ async function computePlayerGroupPeriodStats(grp: string, period: string): Promi
   const caller = `statsCompute/player-${grp}-${period}`
 
   //
-  //  The recent period moves forward, so a player can drop out of it. Their old figures are
-  //  zeroed first; the upsert below then refreshes everyone still in the period, and the
-  //  rank reset clears the ranks of the zeroed rows
+  //  A player can drop out of a period: the recent one moves forward, and in either one their
+  //  sessions can be marked as summaries or bad data. The old figures are zeroed first; the upsert below
+  //  then refreshes everyone still in the period, and the rank reset clears the ranks of the
+  //  zeroed rows
   //
-  if (period === STATS_PERIOD_RECENT) {
-    const zeroResult = await table_query({
-      caller: `${caller}-zero`,
-      table: 'ta1_player_stats',
-      query: `UPDATE ta1_player_stats
-              SET a1_sessions = 0, a1_score_avg = 0, a1_score_stddev = NULL
-              WHERE a1_group = $1 AND a1_period = $2`,
-      params: [grp, period],
-      isupdate: true
-    })
-    if (!zeroResult.ok) {
-      write_logging({ lg_functionname: 'computePlayerGroupStats', lg_caller: `${caller}-zero`, lg_msg: `Failed to zero ta1_player_stats for group ${grp} period ${period}: ` + zeroResult.error, lg_severity: 'E' })
-      return 0
-    }
+  const zeroResult = await table_query({
+    caller: `${caller}-zero`,
+    table: 'ta1_player_stats',
+    query: `UPDATE ta1_player_stats
+            SET a1_sessions = 0, a1_score_avg = 0, a1_score_stddev = NULL
+            WHERE a1_group = $1 AND a1_period = $2`,
+    params: [grp, period],
+    isupdate: true
+  })
+  if (!zeroResult.ok) {
+    write_logging({ lg_functionname: 'computePlayerGroupStats', lg_caller: `${caller}-zero`, lg_msg: `Failed to zero ta1_player_stats for group ${grp} period ${period}: ` + zeroResult.error, lg_severity: 'E' })
+    return 0
   }
 
   const insertResult = await table_query({
@@ -134,7 +132,7 @@ async function computePlayerGroupPeriodStats(grp: string, period: string): Promi
             JOIN tse_sessions ON se_seid = re_seid
             JOIN tpa_partners ON pa_paid = re_paid
             CROSS JOIN LATERAL unnest(ARRAY[pa_plid1, pa_plid2]) AS u(plid)
-            WHERE se_is_summary IS NOT TRUE
+            WHERE ${COUNTED_SESSION_SQL}
             ${isAll ? '' : `AND ${GRP_EXPR} = $2`}
             ${periodDateSql(period)}
             GROUP BY u.plid, se_score_type
@@ -209,7 +207,7 @@ export async function computePartnerGroupStats(grp: string): Promise<{ inserted:
     query: `SELECT COUNT(*)::int AS n
             FROM tre_results
             JOIN tse_sessions ON se_seid = re_seid
-            WHERE se_is_summary IS NOT TRUE
+            WHERE ${COUNTED_SESSION_SQL}
             ${isAll ? '' : `AND ${GRP_EXPR} = $1`}`,
     params: isAll ? [] : [grp]
   })
@@ -229,7 +227,7 @@ export async function computePartnerGroupStats(grp: string): Promise<{ inserted:
 
 //----------------------------------------------------------------------------------
 //  computePartnerGroupPeriodStats — one group and one period of computePartnerGroupStats:
-//  upserts the averages, then precomputes the ranks
+//  zeroes the old figures, upserts the averages, then precomputes the ranks
 //  Params: grp — 'A' / 'B' / 'C' / 'all'; period — STATS_PERIOD_ALL / STATS_PERIOD_RECENT
 //  Returns: the number of rows upserted
 //----------------------------------------------------------------------------------
@@ -238,23 +236,21 @@ async function computePartnerGroupPeriodStats(grp: string, period: string): Prom
   const caller = `statsCompute/partner-${grp}-${period}`
 
   //
-  //  As for players: a partnership can drop out of the recent period, so its old figures are
+  //  As for players: a partnership can drop out of either period, so its old figures are
   //  zeroed before the upsert
   //
-  if (period === STATS_PERIOD_RECENT) {
-    const zeroResult = await table_query({
-      caller: `${caller}-zero`,
-      table: 'ta2_partner_stats',
-      query: `UPDATE ta2_partner_stats
-              SET a2_sessions = 0, a2_score_avg = 0, a2_score_stddev = NULL
-              WHERE a2_group = $1 AND a2_period = $2`,
-      params: [grp, period],
-      isupdate: true
-    })
-    if (!zeroResult.ok) {
-      write_logging({ lg_functionname: 'computePartnerGroupStats', lg_caller: `${caller}-zero`, lg_msg: `Failed to zero ta2_partner_stats for group ${grp} period ${period}: ` + zeroResult.error, lg_severity: 'E' })
-      return 0
-    }
+  const zeroResult = await table_query({
+    caller: `${caller}-zero`,
+    table: 'ta2_partner_stats',
+    query: `UPDATE ta2_partner_stats
+            SET a2_sessions = 0, a2_score_avg = 0, a2_score_stddev = NULL
+            WHERE a2_group = $1 AND a2_period = $2`,
+    params: [grp, period],
+    isupdate: true
+  })
+  if (!zeroResult.ok) {
+    write_logging({ lg_functionname: 'computePartnerGroupStats', lg_caller: `${caller}-zero`, lg_msg: `Failed to zero ta2_partner_stats for group ${grp} period ${period}: ` + zeroResult.error, lg_severity: 'E' })
+    return 0
   }
 
   const insertResult = await table_query({
@@ -271,7 +267,7 @@ async function computePartnerGroupPeriodStats(grp: string, period: string): Prom
                    ROUND(STDDEV_SAMP(re_score_value)::numeric, 2)
             FROM tre_results
             JOIN tse_sessions ON se_seid = re_seid
-            WHERE se_is_summary IS NOT TRUE
+            WHERE ${COUNTED_SESSION_SQL}
             ${isAll ? '' : `AND ${GRP_EXPR} = $2`}
             ${periodDateSql(period)}
             GROUP BY re_paid, se_score_type

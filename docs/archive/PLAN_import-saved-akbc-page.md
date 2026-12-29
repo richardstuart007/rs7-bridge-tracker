@@ -65,7 +65,7 @@ The import reuses the code the AKBC cron route (`/api/build/scrape-akbc-day`) ru
   - Add a MyButton "Choose file…" whose onClick calls `inputRef.current?.click()`.
   - Show the chosen file name next to it.
   - Drop the `accept='.html,.htm'` filter, so a file saved in another format still shows and gets the "No sessions found" message.
-- [ ] **Standard components everywhere (user request 2026-12-11: "ALWAYS use existing components. Change the code if not using them").** Audit of `src/` found 11 raw `<button>`s and 5 raw checkboxes (the hidden file input behind MyButton is allowed by the new rule).
+- [x] (closed, see Closed) **Standard components everywhere (user request 2026-12-11: "ALWAYS use existing components. Change the code if not using them").** Audit of `src/` found 11 raw `<button>`s and 5 raw checkboxes (the hidden file input behind MyButton is allowed by the new rule).
   - **Buttons → `MyButton`**, keeping each one's current look through `overrideClass`, including `bg-*`, `h-auto`, `px-*` and `text-*` to cancel MyButton's defaults:
     - `PipelineHelp.tsx` ×2 (Help toggle, close ×);
     - `ConstantsViewer.tsx` ×2 (same pair);
@@ -126,7 +126,14 @@ The import reuses the code the AKBC cron route (`/api/build/scrape-akbc-day`) ru
   - The decision is `ask`, not `deny`: the user gets a permission prompt and can approve a deliberate exception.
   - Registered in `~/.claude/shared/settings.json` (PreToolUse Edit|Write). The JSON was validated and the file copied to `~/.claude/settings.json`.
   - It is active after Claude Code restarts.
-- [ ] User test on locallocal with a saved page for 2026-09-01, then on localprod for the gap since 2026-10-08, then runs Partners and both Stats steps
+- [x] (closed, see Closed) User test on locallocal with a saved page for 2026-09-01, then on localprod for the gap since 2026-10-08, then runs Partners and both Stats steps
+
+## Closed
+Closed 2026-12-29 at the user's request:
+- Importing a saved file was replaced by the AKBC bookmark, which posts each page itself; the import control is gone, so
+  its user test no longer applies.
+- Standard components: all done, FilterPlid included (PLAN_shared-components, with MyToggle).
+- The tracked "last date" risk no longer applies: missing sessions are found by run_id, not by date.
 
 ## Changes
 ### src/lib/actions/pipelineScrape.ts

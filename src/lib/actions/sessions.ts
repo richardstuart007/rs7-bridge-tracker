@@ -35,6 +35,7 @@ export type SessionListRow = {
   cl_club:         string   // the club name, looked up from tcl_clubs by se_club_nzb
   se_event_type:   string
   se_is_summary:   boolean | null
+  se_data_code:    string | null   // DATA_CODE_GOOD, or why it is bad data; null not checked
 }
 
 //----------------------------------------------------------------------------------

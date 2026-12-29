@@ -10,11 +10,15 @@
 //  2) NOTES
 //    Each tab is its own component (PlayersTab, SessionsTab, …) declared below the main
 //    component. mergeSharedFilters/removeSharedFilter own the shared-filter state.
+//
+//  3) CHANGE HISTORY
+//    2026-12-29 — tse tab: se_data_code filter, and a "Check for bad data" button
 //==============================================================================================
 
 import { useState } from 'react'
 import { getAllPlayers } from '@/src/lib/actions/players'
 import { getSessionsByYear } from '@/src/lib/actions/sessions'
+import { flagBadData } from '@/src/lib/actions/flagBadData'
 import { getResultsBySeid, getAllPartners, getAllResults, getAllPlayerStats, getAllPartnerStats } from '@/src/lib/actions/build-viewer'
 import { EventTypeSelect } from '@/src/ui/shared/LookupSelects'
 import { isSelectionFiltering } from 'rs7-shared/isSelectionFiltering'
@@ -201,6 +205,9 @@ function SessionsTab({ sharedFilters, onKeyClick }: TabProps) {
   const [eventTypeOptions,   setEventTypeOptions]   = useState<string[]>([])
   const [filter_day_of_week, setFilter_day_of_week] = useState<string[]>([])
   const [filter_is_summary,  setFilter_is_summary]  = useState('all')
+  const [filter_data_code,    setFilter_data_code]    = useState('')
+  const [checking,           setChecking]           = useState(false)
+  const [checkMessage,       setCheckMessage]       = useState('')
   const tournamentTypes: string[] = [...TOURNAMENT_GROUPS]
   const dayNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 
@@ -212,6 +219,22 @@ function SessionsTab({ sharedFilters, onKeyClick }: TabProps) {
     try { setSessions((await getSessionsByYear(y)) as Row[]) }
     catch (err) { setError(String(err)) }
     finally { setSessLoading(false) }
+  }
+
+  //--------------------------------------------------------------------------------------------
+  //  handleCheckBadData — checks every session (any year) that has no se_data_code, shows the
+  //  counts, and reloads the sessions already on screen
+  //--------------------------------------------------------------------------------------------
+  async function handleCheckBadData() {
+    setChecking(true); setCheckMessage(''); setError(null)
+    try {
+      const result = await flagBadData()
+      if (result.error) { setError(`Sessions not checked for bad data: ${result.error}`); return }
+      setCheckMessage(`${result.checked} checked, ${result.flagged} flagged`)
+      if (sessions.length > 0) await loadSessions(sessYear)
+    }
+    catch (err) { setError(String(err)) }
+    finally { setChecking(false) }
   }
 
   //--------------------------------------------------------------------------------------------
@@ -244,6 +267,7 @@ function SessionsTab({ sharedFilters, onKeyClick }: TabProps) {
       const want = filter_is_summary === 'yes'
       if (Boolean(r.se_is_summary) !== want) return false
     }
+    if (filter_data_code && !String(r.se_data_code ?? '').toLowerCase().includes(filter_data_code.toLowerCase())) return false
     if (filter_tournament.length > 0 && !filter_tournament.includes(String(r.se_tournament ?? '').slice(-1).toUpperCase())) return false
     return true
   })
@@ -262,7 +286,10 @@ function SessionsTab({ sharedFilters, onKeyClick }: TabProps) {
     se_is_summary:   <FSelect value={filter_is_summary} onChange={setFilter_is_summary}>
                         <option value='all'>all</option><option value='yes'>Yes</option><option value='no'>No</option>
                       </FSelect>,
+    se_data_code:    <FText placeholder='code…' value={filter_data_code} onChange={setFilter_data_code} />,
   }
+
+  const checkLabel = checking ? 'Checking…' : 'Check for bad data'
 
   const sessCellRenderers: Record<string, (val: unknown) => React.ReactNode> = {
     se_run_id: val => (
@@ -287,6 +314,11 @@ function SessionsTab({ sharedFilters, onKeyClick }: TabProps) {
             overrideClass='rounded bg-gray-100 border border-gray-300 px-2 py-0.5 text-xs hover:bg-gray-200 disabled:opacity-50 text-gray-700 h-auto md:h-auto'>
             Load
           </MyButton>
+          <MyButton onClick={handleCheckBadData} disabled={checking}
+            overrideClass='rounded bg-gray-100 border border-gray-300 px-2 py-0.5 text-xs hover:bg-gray-200 disabled:opacity-50 text-gray-700 h-auto md:h-auto'>
+            {checkLabel}
+          </MyButton>
+          <span className='text-xs text-gray-500'>{checkMessage}</span>
         </SectionHeader>
         {sessions.length > 0 && (
           <DataTable rows={filteredSessions} allRows={sessions} onRowClick={handleSessClick}

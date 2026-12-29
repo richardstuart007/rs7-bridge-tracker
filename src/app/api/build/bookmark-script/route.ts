@@ -2,10 +2,10 @@
 //  1) DESCRIPTION
 //    GET /api/build/bookmark-script — the code an installed nzbridge bookmark runs: the bookmark
 //    itself is only a loader (bookmark-loader) that fetches this on every click, so code changes
-//    and the settings saved by the row's Run (tbm_bookmarks) apply without re-copying it.
+//    apply without re-copying it.
 //
 //    Parameters:
-//      ?bookmark=akbc|tracked — row 1e or 2e
+//      ?bookmark=akbc|tracked — which bookmark
 //
 //    Returns:
 //      the JavaScript, as text; 400 / 500 with the reason as text
@@ -16,11 +16,13 @@
 //
 //  3) CHANGE HISTORY
 //    2026-12-13 — new
+//    2026-12-29 — the pause is always NZB_BOOKMARKLET_DELAY_MS
+//    2026-12-29 — no gap fill settings
 //==============================================================================================
 
 import { NextRequest, NextResponse } from 'next/server'
 import { buildAkbcScript, buildTrackedScript } from '@/src/lib/akbcBookmarklet'
-import { getBookmarkSettings } from '@/src/lib/actions/bookmarks'
+import { NZB_BOOKMARKLET_DELAY_MS } from '@/src/lib/constants'
 import { nzbCorsHeaders, nzbCorsPreflight } from '@/src/lib/nzbCors'
 
 //----------------------------------------------------------------------------------
@@ -40,10 +42,9 @@ export async function GET(request: NextRequest) {
   }
   try {
     const base = request.nextUrl.origin
-    const { bm_delay_ms, bm_from, bm_recheck } = await getBookmarkSettings(bookmark)
     const script = bookmark === 'akbc'
-      ? buildAkbcScript(base, bm_delay_ms, bm_from, bm_recheck)
-      : buildTrackedScript(base, bm_delay_ms)
+      ? buildAkbcScript(base, NZB_BOOKMARKLET_DELAY_MS)
+      : buildTrackedScript(base, NZB_BOOKMARKLET_DELAY_MS)
     const response = new NextResponse(script, { headers })
     return response
   } catch (err) {

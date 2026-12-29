@@ -19,7 +19,6 @@
 
 import ConstantsViewer, { ConstantSection } from '@/src/ui/owner/ConstantsViewer'
 import {
-  ROBOT_PLAYER_NAME,
   SCRAPE_DEFAULT_TO_DATE_WINDOW_DAYS,
   BACK_KEY,
   MY_PLAYERS_STORAGE_KEY,
@@ -32,11 +31,9 @@ import {
   FETCH_TIMEOUT_MS,
   SCRAPE_MAX_DURATION_SECONDS,
   SCRAPE_FALLBACK_LOOKBACK_DAYS,
-  TRACKED_SCRAPE_BATCH_SIZE,
   NZB_ORIGIN,
   NZB_SEARCH_ROW_CAP,
   NZB_BOOKMARKLET_DELAY_MS,
-  NZB_BOOKMARKLET_DELAY_MIN_MS,
   AKBC_BOOKMARKLET_MAX_DAYS,
   TRACKED_BOOKMARKLET_MAX_SESSIONS,
   NO_CLUB_NZB,
@@ -46,10 +43,16 @@ import {
   MP_PERCENTAGE_MAX,
   VP_SCORE_SANITY_MAX,
   VP_SCORE_SANITY_RESET,
-  VP_SCORE_HARD_CAP,
+  SWISS_MATCH_AVERAGE_VP,
+  SWISS_AVERAGE_TOLERANCE,
+  SCORE_LIMIT_MIN,
+  SCORE_LIMIT_MAX,
+  DATA_CODE_GOOD,
+  BAD_DATA_CODES,
+  DATA_CODE_REASONS,
+  COUNTED_SESSION_SQL,
   PLAYER_SEARCH_LIMIT,
   PLAYER_SEARCH_ALL_LIMIT,
-  PIPELINE_RECENT_RUN_IDS_LIMIT,
   SNAPSHOT_EXPORT_FOLDER,
   SNAPSHOT_EXPORT_FILENAME,
   SNAPSHOT_EXPORT_VERSION,
@@ -100,39 +103,44 @@ const CONSTANTS_SECTIONS: ConstantSection[] = [
   {
     heading: 'Scrape / Club',
     entries: [
-      { name: 'AKBC_CLUB_NZB', value: AKBC_CLUB_NZB, description: 'nzbridge club number (club_nzb) for AKBC — stored as s1_club_nzb / se_club_nzb for AKBC search sessions, and filters nzbridge.co.nz results pages to this club during discovery/scrape.', consumers: ['pipelineScrape.ts: scrapeClubSessions', 'scrape/discover/nzb-by-date/route.ts: POST', 'scrape/raw/nzb-by-date/route.ts: POST', 'PipelineTable.tsx: PipelineTable'] },
-      { name: 'FETCH_TIMEOUT_MS', value: FETCH_TIMEOUT_MS, description: "Abort timeout for a single scrape HTML fetch; overrideable per run via ?fetch_timeout_ms=.", consumers: ['fetchHtml.ts: fetchWithTimeout', 'pipelineScrape.ts: fetchWithTimeout'] },
-      { name: 'SCRAPE_MAX_DURATION_SECONDS', value: SCRAPE_MAX_DURATION_SECONDS, description: 'Canonical value for the hard Vercel `export const maxDuration` on the long-running pipeline routes (scrape, scrape-tracked, stats, cron/update-sessions). Next.js route config must be a literal, so each route writes `= 300` directly and keeps it in sync with this — no code imports it.', consumers: [] },
-      { name: 'SCRAPE_FALLBACK_LOOKBACK_DAYS', value: SCRAPE_FALLBACK_LOOKBACK_DAYS, description: "Days back the automatic scrape 'From' date falls back to when no session has ever been built yet.", consumers: ['pipelineScrape.ts: getDateRange'] },
-      { name: 'TRACKED_SCRAPE_BATCH_SIZE', value: TRACKED_SCRAPE_BATCH_SIZE, description: 'How many tracked players one /api/build/scrape-tracked-batch cron job handles (?batch=N → LIMIT this OFFSET N*this on the pl_name-ordered tracked list).', consumers: ['pipelineScrape.ts: scrapeTrackedPlayerSessions'] },
-      { name: 'NZB_ORIGIN', value: NZB_ORIGIN, description: 'nzbridge.co.nz origin — base of every scrape URL, and the only origin allowed (CORS) to call the AKBC bookmarklet routes.', consumers: ['pipelineScrape.ts: NZB_BASE', 'nzbCors.ts: nzbCorsHeaders', 'akbcBookmarklet.ts: buildAkbcBookmarklet', 'PipelineTable.tsx: PipelineTable'] },
+      { name: 'AKBC_CLUB_NZB', value: AKBC_CLUB_NZB, description: 'nzbridge club number (club_nzb) for AKBC — stored as s1_club_nzb / se_club_nzb for AKBC search sessions, and is the club the AKBC bookmark searches.', consumers: ['pipelineScrape.ts: importAkbcPage'] },
+      { name: 'FETCH_TIMEOUT_MS', value: FETCH_TIMEOUT_MS, description: "Abort timeout for a single scrape HTML fetch.", consumers: ['fetchHtml.ts: fetchWithTimeout'] },
+      { name: 'SCRAPE_MAX_DURATION_SECONDS', value: SCRAPE_MAX_DURATION_SECONDS, description: 'Canonical value for the hard Vercel `export const maxDuration` on the long-running pipeline routes (stats-player, stats-partner). Next.js route config must be a literal, so each route writes `= 300` directly and keeps it in sync with this — no code imports it.', consumers: [] },
+      { name: 'SCRAPE_FALLBACK_LOOKBACK_DAYS', value: SCRAPE_FALLBACK_LOOKBACK_DAYS, description: "Days back the AKBC bookmark starts when no session has ever been built yet.", consumers: ['pipelineScrape.ts: getNextScrapeDay'] },
+      { name: 'NZB_ORIGIN', value: NZB_ORIGIN, description: 'nzbridge.co.nz origin — base of every scrape URL, and the only origin allowed (CORS) to call the AKBC bookmarklet routes.', consumers: ['nzbCors.ts: nzbCorsHeaders', 'akbcBookmarklet.ts: buildAkbcBookmarklet'] },
       { name: 'NZB_SEARCH_ROW_CAP', value: NZB_SEARCH_ROW_CAP, description: "nzbridge's results search returns at most this many rows; an imported page with this many is refused as possibly cut off.", consumers: ['pipelineScrape.ts: importAkbcPage'] },
-      { name: 'NZB_BOOKMARKLET_DELAY_MS', value: NZB_BOOKMARKLET_DELAY_MS, description: 'nzbridge bookmarklets (rows 1e / 2e): default pause before every nzbridge fetch after the first; the row\'s "Delay (s)" box overrides it.', consumers: ['bookmarks.ts: getBookmarkSettings', 'PipelineTable.tsx: BookmarkStepRow'] },
-      { name: 'NZB_BOOKMARKLET_DELAY_MIN_MS', value: NZB_BOOKMARKLET_DELAY_MIN_MS, description: 'nzbridge bookmarklets (rows 1e / 2e): the shortest pause the "Delay (s)" box can set.', consumers: ['bookmarks.ts: saveBookmarkSettings', 'PipelineTable.tsx: BookmarkStepRow'] },
-      { name: 'AKBC_BOOKMARKLET_MAX_DAYS', value: AKBC_BOOKMARKLET_MAX_DAYS, description: 'AKBC bookmarklet (row 1e): most days imported per click.', consumers: ['akbcBookmarklet.ts: buildAkbcScript', 'PipelineTable.tsx: PipelineTable'] },
-      { name: 'TRACKED_BOOKMARKLET_MAX_SESSIONS', value: TRACKED_BOOKMARKLET_MAX_SESSIONS, description: 'Tracked bookmarklet (row 2e): most session pages fetched per click; the next click carries on.', consumers: ['akbcBookmarklet.ts: buildTrackedScript', 'PipelineTable.tsx: PipelineTable'] },
+      { name: 'NZB_BOOKMARKLET_DELAY_MS', value: NZB_BOOKMARKLET_DELAY_MS, description: 'nzbridge bookmarklets: pause before every nzbridge fetch after the first.', consumers: ['api/build/bookmark-script/route.ts: GET'] },
+      { name: 'AKBC_BOOKMARKLET_MAX_DAYS', value: AKBC_BOOKMARKLET_MAX_DAYS, description: 'AKBC bookmarklet: most days imported per click.', consumers: ['akbcBookmarklet.ts: buildAkbcScript'] },
+      { name: 'TRACKED_BOOKMARKLET_MAX_SESSIONS', value: TRACKED_BOOKMARKLET_MAX_SESSIONS, description: 'Tracked bookmarklet: most session pages fetched per click; the next click carries on.', consumers: ['akbcBookmarklet.ts: buildTrackedScript'] },
       { name: 'NO_CLUB_NZB', value: NO_CLUB_NZB, description: 'tcl_clubs number for "No club" — stored in pl_club_nzb / s1_club_nzb / se_club_nzb when a club label matches no tcl_clubs name. Not an nzbridge number; never overwritten by the tcl_clubs refresh.', consumers: ['clubs.ts: matchClubNzb', 'clubs.ts: refreshClubsFromPage', 'buildSteps.ts: buildSessionsFromStaging'] },
       { name: 'ARCHIVE_CLUB_NZB', value: ARCHIVE_CLUB_NZB, description: 'tcl_clubs number for "Archive" — archived players, listed last in the Players admin. A local number, never overwritten by the tcl_clubs refresh.', consumers: ['players.ts: getPlayerByName', 'clubs.ts: refreshClubsFromPage'] },
       { name: 'FORMER_CLUB_LABELS', value: FORMER_CLUB_LABELS.map(f => `${f.label} = ${f.club_nzb}`).join(', '), description: 'Former club names nzbridge still shows on some older sessions, matched to the club number; its dropdown lists only current names.', consumers: ['clubs.ts: getClubNzbByLabel'] },
-      { name: 'SCRAPE_DEFAULT_TO_DATE_WINDOW_DAYS', value: SCRAPE_DEFAULT_TO_DATE_WINDOW_DAYS, description: '(Currently unused — the Pipeline page’s shared "To date" is now opt-in with no default. Retained for possible reuse.)', consumers: [] }
+      { name: 'SCRAPE_DEFAULT_TO_DATE_WINDOW_DAYS', value: SCRAPE_DEFAULT_TO_DATE_WINDOW_DAYS, description: '(Currently unused — the Pipeline page has no "To date" any more. Retained for possible reuse.)', consumers: [] }
     ]
   },
   {
     heading: 'Score Normalization',
     entries: [
-      { name: 'MP_PERCENTAGE_MIN', value: MP_PERCENTAGE_MIN, description: 'MP percentage clamp lower bound — a raw scraped score below this is treated as unreliable. Used both at scrape time and again at build time.', consumers: ['pipelineScrape.ts: normaliseScore', 'scrape/raw/nzb-by-date/route.ts: normaliseScore', 'buildSteps.ts: buildResultsFromStaging'] },
-      { name: 'MP_PERCENTAGE_MAX', value: MP_PERCENTAGE_MAX, description: 'MP percentage clamp upper bound — same treatment as MP_PERCENTAGE_MIN.', consumers: ['pipelineScrape.ts: normaliseScore', 'scrape/raw/nzb-by-date/route.ts: normaliseScore', 'buildSteps.ts: buildResultsFromStaging'] },
-      { name: 'VP_SCORE_SANITY_MAX', value: VP_SCORE_SANITY_MAX, description: 'VP score sanity check at scrape time — a raw VP value above this is treated as a parse error and reset.', consumers: ['pipelineScrape.ts: normaliseScore', 'scrape/raw/nzb-by-date/route.ts: normaliseScore'] },
-      { name: 'VP_SCORE_SANITY_RESET', value: VP_SCORE_SANITY_RESET, description: 'The value a failed VP sanity check (VP_SCORE_SANITY_MAX) resets to.', consumers: ['pipelineScrape.ts: normaliseScore', 'scrape/raw/nzb-by-date/route.ts: normaliseScore'] },
-      { name: 'VP_SCORE_HARD_CAP', value: VP_SCORE_HARD_CAP, description: 'Hard ceiling applied to any VP score at build time, regardless of the scrape-stage sanity check above.', consumers: ['buildSteps.ts: buildResultsFromStaging'] }
+      { name: 'MP_PERCENTAGE_MIN', value: MP_PERCENTAGE_MIN, description: 'The lowest MP percentage a real session can have. A session with a lower score is flagged as bad data; the score is stored as shown.', consumers: ['flagBadData.ts: flagBadData'] },
+      { name: 'MP_PERCENTAGE_MAX', value: MP_PERCENTAGE_MAX, description: 'The highest MP percentage a real session can have — same treatment as MP_PERCENTAGE_MIN.', consumers: ['flagBadData.ts: flagBadData'] },
+      { name: 'VP_SCORE_SANITY_MAX', value: VP_SCORE_SANITY_MAX, description: 'The most VPs one match can give. The import marks a session with a higher VP score as a summary (an event total).', consumers: ['pipelineScrape.ts: isEventTotal', 'flagBadData.ts: flagBadData'] },
+      { name: 'VP_SCORE_SANITY_RESET', value: VP_SCORE_SANITY_RESET, description: 'The value the old, deleted scrape reset a VP score above VP_SCORE_SANITY_MAX to. Kept for the reason shown on the sessions it changed.', consumers: ['src/lib/constants.ts (module scope)'] },
+      { name: 'SWISS_MATCH_AVERAGE_VP', value: SWISS_MATCH_AVERAGE_VP, description: 'Average VPs per match across the field. A XIMP session with a score above VP_SCORE_SANITY_MAX is an event total only when its field average is a multiple of this.', consumers: ['pipelineScrape.ts: isEventTotal'] },
+      { name: 'SWISS_AVERAGE_TOLERANCE', value: SWISS_AVERAGE_TOLERANCE, description: 'How far a XIMP field average may be from a multiple of SWISS_MATCH_AVERAGE_VP and still count as an event total.', consumers: ['pipelineScrape.ts: isEventTotal'] },
+      { name: 'SCORE_LIMIT_MIN', value: SCORE_LIMIT_MIN, description: 'The lowest score of any type that Build Results stores; a lower one is cut off here and its session flagged as bad data. Not below -999.99, the most the column can hold.', consumers: ['buildSteps.ts: buildResultsFromStaging', 'flagBadData.ts: flagBadData'] },
+      { name: 'SCORE_LIMIT_MAX', value: SCORE_LIMIT_MAX, description: 'The highest score of any type that Build Results stores — same treatment as SCORE_LIMIT_MIN. Not above 999.99.', consumers: ['buildSteps.ts: buildResultsFromStaging', 'flagBadData.ts: flagBadData'] },
+      { name: 'DATA_CODE_GOOD', value: DATA_CODE_GOOD, description: 'The se_data_code of a session whose scores are good.', consumers: ['flagBadData.ts: flagBadData'] },
+      { name: 'BAD_DATA_CODES', value: Object.values(BAD_DATA_CODES).join(' | '), description: 'The se_data_code values of a session flagged as bad data. F and H are only set by hand.', consumers: ['flagBadData.ts: flagBadData'] },
+      { name: 'DATA_CODE_REASONS', value: Object.entries(DATA_CODE_REASONS).map(([code, reason]) => `${code}: ${reason}`).join(' | '), description: 'What each data code means — shown beside the "Bad data" badge and written to the snapshot export.', consumers: ['isCountedResult.ts: badDataReason', 'exportSnapshot.ts: writeSnapshot'] },
+      { name: 'COUNTED_SESSION_SQL', value: COUNTED_SESSION_SQL, description: 'SQL condition for the sessions that count in the stats: not a summary and not flagged as bad data.', consumers: ['statsCompute.ts: computePlayerGroupStats', 'statsCompute.ts: computePartnerGroupStats', 'players.ts: getRecentForm'] }
     ]
   },
   {
     heading: 'Tournament Groups',
     entries: [
-      { name: 'TOURNAMENT_GROUPS', value: TOURNAMENT_GROUPS, description: "Tournament group codes — derived from the last character of se_tournament.", consumers: ['BuildDataViewer.tsx: SessionsTab', 'stats.ts: rebuildAllStats'] },
+      { name: 'TOURNAMENT_GROUPS', value: TOURNAMENT_GROUPS, description: "Tournament group codes — derived from the last character of se_tournament.", consumers: ['BuildDataViewer.tsx: SessionsTab', 'stats.ts: rebuildPlayerStats', 'stats.ts: rebuildPartnerStats'] },
       { name: 'TOURNAMENT_DEFAULT_GROUP', value: TOURNAMENT_DEFAULT_GROUP, description: "Fallback tournament group for every se_tournament value not ending in 'A' or 'B'.", consumers: ['src/lib/constants.ts (module scope)'] },
-      { name: 'TOURNAMENT_GROUP_SQL_EXPR', value: TOURNAMENT_GROUP_SQL_EXPR, description: "Shared SQL CASE expression deriving a session's tournament group, kept in one place instead of duplicated per file.", consumers: ['PipelineTable.tsx: playerStatsSql, partnerStatsSql', 'statsCompute.ts: computePlayerGroupStats, computePartnerGroupStats'] }
+      { name: 'TOURNAMENT_GROUP_SQL_EXPR', value: TOURNAMENT_GROUP_SQL_EXPR, description: "Shared SQL CASE expression deriving a session's tournament group, kept in one place instead of duplicated per file.", consumers: ['statsCompute.ts: computePlayerGroupStats, computePartnerGroupStats'] }
     ]
   },
   {
@@ -140,13 +148,11 @@ const CONSTANTS_SECTIONS: ConstantSection[] = [
     entries: [
       { name: 'PLAYER_SEARCH_LIMIT', value: PLAYER_SEARCH_LIMIT, description: 'Row cap for the tracked/nz-number player search.', consumers: ['players.ts: searchPlayers'] },
       { name: 'PLAYER_SEARCH_ALL_LIMIT', value: PLAYER_SEARCH_ALL_LIMIT, description: 'Row cap for the all-players (including untracked) search.', consumers: ['players.ts: searchAllPlayers'] },
-      { name: 'ROBOT_PLAYER_NAME', value: ROBOT_PLAYER_NAME, description: "Placeholder partner name used when a session row has only one real player (paired with 'Robot').", consumers: ['nzb-from-ts1sessions/route.ts: getRobotPlid, POST'] }
     ]
   },
   {
     heading: 'Pipeline',
     entries: [
-      { name: 'PIPELINE_RECENT_RUN_IDS_LIMIT', value: PIPELINE_RECENT_RUN_IDS_LIMIT, description: "Number of most-recent run_ids offered in the Pipeline page's run-id picker.", consumers: ['pipelineLog.ts: getRecentRunIds'] }
     ]
   },
   {
@@ -167,9 +173,9 @@ const CONSTANTS_SECTIONS: ConstantSection[] = [
       { name: 'MIN_RANKING_SESSIONS_PARTNER_MP', value: MIN_RANKING_SESSIONS_PARTNER_MP, description: 'Minimum MP sessions a partnership needs for a real precomputed rank (a2_avg_rank/a2_group_total) — separate, much lower floor than the player version, since a partnership only gains a session when the same two people play together.', consumers: ['statsCompute.ts: computePartnerGroupStats', 'RankingsPageClient.tsx: RankingsPageClient'] },
       { name: 'MIN_RANKING_SESSIONS_PARTNER_VP', value: MIN_RANKING_SESSIONS_PARTNER_VP, description: 'Same as MIN_RANKING_SESSIONS_PARTNER_MP, for VP scoring.', consumers: ['statsCompute.ts: computePartnerGroupStats', 'RankingsPageClient.tsx: RankingsPageClient'] },
       { name: 'MIN_RANKING_SESSIONS_PARTNER_XIMP', value: MIN_RANKING_SESSIONS_PARTNER_XIMP, description: 'Same as MIN_RANKING_SESSIONS_PARTNER_MP, for XIMP scoring.', consumers: ['statsCompute.ts: computePartnerGroupStats', 'RankingsPageClient.tsx: RankingsPageClient'] },
-      { name: 'STATS_PERIOD_ALL', value: STATS_PERIOD_ALL, description: "a1_period / a2_period value for stats over every session. Every ta1 / ta2 read outside Rankings asks for this period.", consumers: ['statsCompute.ts: computePlayerGroupStats', 'statsCompute.ts: computePartnerGroupStats', 'api/rankings/route.ts: GET', 'api/admin/players/route.ts: GET', 'players.ts: getPlayerAllGroupStats', 'players.ts: getPartnerStats', 'RankingsPageClient.tsx: RankingsPageClient', 'PipelineTable.tsx: playerStatsSql, partnerStatsSql'] },
-      { name: 'STATS_PERIOD_RECENT', value: STATS_PERIOD_RECENT, description: 'a1_period / a2_period value for stats over the last RANKING_RECENT_MONTHS months (counted back from the newest session date). Rankings\' "Last 12 months" period.', consumers: ['statsCompute.ts: computePlayerGroupStats', 'statsCompute.ts: computePartnerGroupStats', 'api/rankings/route.ts: GET', 'RankingsPageClient.tsx: RankingsPageClient', 'PipelineTable.tsx: playerStatsSql, partnerStatsSql'] },
-      { name: 'RANKING_RECENT_MONTHS', value: RANKING_RECENT_MONTHS, description: 'Length of the recent stats period, in months, counted back from MAX(se_date) (not from the run date).', consumers: ['statsCompute.ts: computePlayerGroupStats', 'statsCompute.ts: computePartnerGroupStats', 'RankingsPageClient.tsx: RankingsPageClient', 'PipelineTable.tsx: playerStatsSql, partnerStatsSql'] }
+      { name: 'STATS_PERIOD_ALL', value: STATS_PERIOD_ALL, description: "a1_period / a2_period value for stats over every session. Every ta1 / ta2 read outside Rankings asks for this period.", consumers: ['statsCompute.ts: computePlayerGroupStats', 'statsCompute.ts: computePartnerGroupStats', 'api/rankings/route.ts: GET', 'api/admin/players/route.ts: GET', 'players.ts: getPlayerAllGroupStats', 'players.ts: getPartnerStats', 'RankingsPageClient.tsx: RankingsPageClient'] },
+      { name: 'STATS_PERIOD_RECENT', value: STATS_PERIOD_RECENT, description: 'a1_period / a2_period value for stats over the last RANKING_RECENT_MONTHS months (counted back from the newest session date). Rankings\' "Last 12 months" period.', consumers: ['statsCompute.ts: computePlayerGroupStats', 'statsCompute.ts: computePartnerGroupStats', 'api/rankings/route.ts: GET', 'RankingsPageClient.tsx: RankingsPageClient'] },
+      { name: 'RANKING_RECENT_MONTHS', value: RANKING_RECENT_MONTHS, description: 'Length of the recent stats period, in months, counted back from MAX(se_date) (not from the run date).', consumers: ['statsCompute.ts: computePlayerGroupStats', 'statsCompute.ts: computePartnerGroupStats', 'RankingsPageClient.tsx: RankingsPageClient'] }
     ]
   },
   {
@@ -209,7 +215,7 @@ const CONSTANTS_SECTIONS: ConstantSection[] = [
       { name: 'CONSISTENCY_MIN_SESSIONS', value: CONSISTENCY_MIN_SESSIONS, description: 'Player Stats tab: the Consistency figure shows only when the player has at least this many sessions in the group.', consumers: ['PlayerPageClient.tsx: PlayerPageClient'] },
       { name: 'EARLIEST_DATA_DATE', value: EARLIEST_DATA_DATE, description: "Earliest date the app's data begins — the min bound on every session/result date picker.", consumers: ['HomePageClient.tsx: HomePageClient', 'PlayerPageClient.tsx: PlayerPageClient'] },
       { name: 'CHART_TOP_N_PRESELECTED', value: CHART_TOP_N_PRESELECTED, description: 'Number of series pre-selected by default on the Partners/Performance charts.', consumers: ['PerformanceChart.tsx: PerformanceChart'] },
-      { name: 'ROWS_PER_PAGE', value: ROWS_PER_PAGE, description: 'Default page size for client-side paginated tables across the app.', consumers: ['HomePageClient.tsx: HomePageClient', 'SessionPageClient.tsx: SessionPageClient', 'PartnersTable.tsx: PartnersTable', 'DataTableShared.tsx: DataTable', 'PlayerPageClient.tsx: PlayerPageClient'] },
+      { name: 'ROWS_PER_PAGE', value: ROWS_PER_PAGE, description: 'Default page size for client-side paginated tables across the app.', consumers: ['PipelineRunsPanel.tsx: PipelineRunsPanel', 'AkbcDaysPanel.tsx: AkbcDaysPanel', 'TrackedPlayersPanel.tsx: TrackedPlayersPanel', 'HomePageClient.tsx: HomePageClient', 'SessionPageClient.tsx: SessionPageClient', 'PartnersTable.tsx: PartnersTable', 'DataTableShared.tsx: DataTable', 'PlayerPageClient.tsx: PlayerPageClient'] },
       { name: 'VALUE_DISPLAY_MAX_LENGTH', value: VALUE_DISPLAY_MAX_LENGTH, description: "Value strings longer than this (or any object/array) render behind this page's Show popover button instead of inline.", consumers: ['ConstantsViewer.tsx: renderValue'] }
     ]
   }
@@ -221,30 +227,25 @@ const CONSTANTS_SECTIONS: ConstantSection[] = [
 //  Add an entry here whenever a new consumers reference is introduced above.
 //----------------------------------------------------------------------------------
 const FUNCTION_DESCRIPTIONS: Record<string, string> = {
-  'pipelineScrape.ts: scrapeClubSessions': 'Step 1 (AKBC): discovers and scrapes AKBC club sessions since the last-built session date, writing ts1_sessions + ts2_results.',
-  'scrape/discover/nzb-by-date/route.ts: POST': 'Legacy manual route: finds missing run_ids for a given club/date range and writes them to ts1_sessions.',
-  'scrape/raw/nzb-by-date/route.ts: POST': 'Legacy manual route: scrapes a club/date range directly from nzbridge.co.nz into ts2_results.',
-  'PipelineTable.tsx: PipelineTable': 'Owner Pipeline page — runs and monitors every pipeline step (AKBC scrape, tracked players, build partners, update stats).',
-  'fetchHtml.ts: fetchWithTimeout': 'Fetches a URL with an abort timeout, used by the legacy scrape HTML requests.',
-  'pipelineScrape.ts: fetchWithTimeout': "The pipeline scrape's own abort-timeout fetch wrapper (default FETCH_TIMEOUT_MS, overrideable per run), used for every discovery page and run_id results page.",
-  'pipelineScrape.ts: scrapeTrackedPlayerSessions': "Step 2 (Tracked Players): scrapes every flagged tracked player's history into ts1_sessions + ts2_results; honours the shared To-date, soft time budget, and fetch timeout.",
-  'pipelineScrape.ts: getDateRange': "Resolves the scrape step's From/To date range, falling back to the automatic MAX(se_date) or a fixed lookback when no sessions exist yet.",
-  'PipelineTable.tsx: doRefreshAll': "Refreshes every step's status counts and defaults the AKBC 'From' date input when empty.",
-  'pipelineScrape.ts: normaliseScore': 'Clamps/resets an out-of-range raw scraped score before it is written to ts2_results.',
-  'scrape/raw/nzb-by-date/route.ts: normaliseScore': "Legacy route's own copy of the same score sanity-check logic.",
-  'buildSteps.ts: buildResultsFromStaging': 'ts2_results → tpa_partners + tre_results — clamps/caps re_score_value on insert.',
+  'PipelineTable.tsx: PipelineTable': 'Owner Pipeline page — the Scrape tab (the steps of a data update) and the History tab (what was scraped, bookmark settings, every run).',
+  'fetchHtml.ts: fetchWithTimeout': 'Fetches a URL with an abort timeout, used by the player lookups on nzbridge.',
+  'pipelineScrape.ts: getNextScrapeDay': 'The day after the latest AKBC session stored, used when no day is waiting to be searched.',
+  'api/build/bookmark-script/route.ts: GET': 'Returns the code an nzbridge bookmark runs on each click.',
+  'PipelineRunsPanel.tsx: PipelineRunsPanel': 'History tab, Pipeline runs: every logged job, newest first, a page at a time.',
+  'AkbcDaysPanel.tsx: AkbcDaysPanel': 'History tab, AKBC days: each day, its sessions and when it was last searched, a page at a time.',
+  'TrackedPlayersPanel.tsx: TrackedPlayersPanel': 'History tab, Tracked players: when each was last checked, a page at a time.',
+  'flagBadData.ts: flagBadData': 'Checks every session not checked yet and records why its scores cannot be trusted (se_data_code). Runs at the end of Build Results.',
+  'pipelineScrape.ts: isEventTotal': 'Decides whether an imported VP / XIMP session is an event total, stored as s1_is_summary.',
+  'buildSteps.ts: buildResultsFromStaging': 'ts2_results → tpa_partners + tre_results — scores stored as staged, cut off at SCORE_LIMIT_MIN / SCORE_LIMIT_MAX, then flagBadData checks the new sessions.',
   'BuildDataViewer.tsx: SessionsTab': 'Build Data Viewer tab showing raw tse_sessions rows, filterable by tournament group.',
-  'stats.ts: rebuildAllStats': 'Full recompute of ta1_player_stats/ta2_partner_stats for every tournament group plus "all".',
+  'stats.ts: rebuildPlayerStats': 'Full recompute of ta1_player_stats for every tournament group plus "all".',
+  'stats.ts: rebuildPartnerStats': 'Full recompute of ta2_partner_stats for every tournament group plus "all".',
   'src/lib/constants.ts (module scope)': "Used to build TOURNAMENT_GROUP_SQL_EXPR's fallback branch.",
-  'PipelineTable.tsx: playerStatsSql': "Builds the per-group ta1_player_stats upsert SQL shown in the Pipeline page's SQL popovers.",
-  'PipelineTable.tsx: partnerStatsSql': "Builds the per-group ta2_partner_stats upsert SQL shown in the Pipeline page's SQL popovers.",
   'statsCompute.ts: computePlayerGroupStats': "(Re)computes ta1_player_stats for one tournament group or 'all'.",
   'statsCompute.ts: computePartnerGroupStats': "(Re)computes ta2_partner_stats for one tournament group or 'all'.",
   'players.ts: searchPlayers': 'Searches tracked players (with an NZ Bridge number) by name.',
   'players.ts: searchAllPlayers': 'Searches all players by name, including untracked ones.',
-  'nzb-from-ts1sessions/route.ts: getRobotPlid': 'Looks up or creates the Robot placeholder player row.',
-  'nzb-from-ts1sessions/route.ts: POST': 'Legacy manual route: scrapes ts1_sessions rows into ts2_results, pairing solo players with Robot.',
-  'pipelineLog.ts: getRecentRunIds': 'Returns the most recent distinct run_ids from tpip_pipelinelog, most recent first.',
+  'pipelineHistory.ts: getPipelineRunsPaged': 'Returns one page of every logged pipeline job, newest first.',
   'exportSnapshot.ts: exportSnapshot': 'Writes every row of the exported tables to one JSON file for the mobile app; runs locally only.',
   'SnapshotExport.tsx: SnapshotExport': 'Owner Snapshot Export tab — writes the mobile app\'s data file and shows what was written.',
   'HomePageClient.tsx: HomePageClient': 'Home page — Home / Players / Sessions / Rankings tabs.',
@@ -272,8 +273,6 @@ const FUNCTION_DESCRIPTIONS: Record<string, string> = {
   'rs7-shared/next.config.mjs (module scope)': 'Next.js config exposing POSTGRES_URL and POSTGRES_DATABASE_LOCATION as env vars.',
   'layout.tsx: RootLayout': 'Root Next.js layout — sets up fonts, metadata, and the dev header.',
   'rs7-shared/src/UI/OwnerLayout.tsx: OwnerLayout': 'Dev-only guard layout wrapping every /owner page — redirects away in non-dev environments.',
-  'api/build/scrape/route.ts: checkCronAuth': 'Checks the CRON_SECRET bearer token when one is set; bypassed in dev. No secret is set now (crons are off), so every call passes.',
-  'api/cron/update-sessions/route.ts: checkCronAuth': "Same check as the scrape route's own: passes when no CRON_SECRET is set.",
   'ResultsHistory.tsx: ResultsHistoryTable': 'The Player History table, shared by the player and partnership pages; Run ID only when ISDEV.',
   'rs7-shared/src/tables/tableGeneric/write_logging.ts: write_logging': 'Inserts an application log row into xlg_logging (or falls back to console output).',
   'LookupSelects.tsx: RankSelect': 'Lookup-backed rk_rank multi-select, self-loading its options from trk_ranks.',
@@ -302,7 +301,7 @@ export default function ConstantsPage() {
     {
       heading: 'Application Environment',
       entries: [
-        { name: 'NEXT_PUBLIC_APPENV_ISDEV', value: process.env.NEXT_PUBLIC_APPENV_ISDEV, description: 'Marks this environment as dev; gates every /owner route, is read by the app header, and shows the internal ID columns (Run ID on Player History and Home Sessions, partnership ID on Rankings) for local debugging.', consumers: ['layout.tsx: RootLayout', 'rs7-shared/src/UI/OwnerLayout.tsx: OwnerLayout', 'api/build/scrape/route.ts: checkCronAuth', 'api/cron/update-sessions/route.ts: checkCronAuth', 'exportSnapshot.ts: exportSnapshot', 'ResultsHistory.tsx: ResultsHistoryTable', 'HomePageClient.tsx: HomePageClient', 'RankingsPageClient.tsx: RankingsPageClient'] },
+        { name: 'NEXT_PUBLIC_APPENV_ISDEV', value: process.env.NEXT_PUBLIC_APPENV_ISDEV, description: 'Marks this environment as dev; gates every /owner route, is read by the app header, and shows the internal ID columns (Run ID on Player History and Home Sessions, partnership ID on Rankings) for local debugging.', consumers: ['layout.tsx: RootLayout', 'rs7-shared/src/UI/OwnerLayout.tsx: OwnerLayout', 'exportSnapshot.ts: exportSnapshot', 'ResultsHistory.tsx: ResultsHistoryTable', 'HomePageClient.tsx: HomePageClient', 'RankingsPageClient.tsx: RankingsPageClient'] },
         { name: 'NEXT_PUBLIC_APPENV_DBHANDLER', value: process.env.NEXT_PUBLIC_APPENV_DBHANDLER, description: 'Selects the DB connection handler in rs7-shared.', consumers: ['rs7-shared/src/tables/db.ts: createDbQueryHandler'] },
         { name: 'NEXT_PUBLIC_APPENV_LOG_I', value: process.env.NEXT_PUBLIC_APPENV_LOG_I, description: 'Enables/disables Info-level logging.', consumers: ['rs7-shared/src/tables/tableGeneric/write_logging.ts: write_logging'] }
       ]

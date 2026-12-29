@@ -23,6 +23,7 @@
 //    2026-12-14 — heading APP_TITLE with "Results up to"; tabs via AppTab; Players: shared
 //                 page sizes, "Excl. 0" → "Members only"; Sessions: Run ID only when ISDEV,
 //                 "Tournament" / "Event" headings, dates "12 Dec 2026"; row-cell rows
+//    2026-12-29 — Sessions: "Bad data" badge in the Summary column
 //==============================================================================================
 
 import { useState, useEffect, useRef } from 'react'
@@ -35,6 +36,7 @@ import { FilterName } from '@/src/ui/shared/FilterName'
 import { MyPlayerStar } from '@/src/ui/shared/MyPlayerStar'
 import { FilterDate } from '@/src/ui/shared/FilterDate'
 import { FilterRunId } from '@/src/ui/shared/FilterRunId'
+import { BadDataBadge } from '@/src/ui/shared/BadDataBadge'
 import { ScoreTypeMultiSelect } from '@/src/ui/shared/ScoreTypeSelects'
 import { SummaryTypeMultiSelect } from '@/src/ui/shared/SummaryTypeSelects'
 import { saveBackNav } from 'rs7-shared/useBackNav'
@@ -560,6 +562,7 @@ export default function HomePageClient() {
                         : s.se_is_summary === null || s.se_is_summary === undefined
                           ? <span className='text-gray-300 text-xs'>?</span>
                           : <span className='text-gray-400 text-xs'>—</span>}
+                      {' '}<BadDataBadge se_data_code={s.se_data_code} />
                     </td>
                     <td className='row-cell text-gray-500 whitespace-nowrap'>{s.cl_club || '—'}</td>
                     <td className='row-cell text-gray-600'>{s.se_event_name || '—'}</td>

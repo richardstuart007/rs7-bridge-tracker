@@ -1,6 +1,6 @@
 //==============================================================================================
 //  1) DESCRIPTION
-//    GET /api/build/tracked-players — the tracked bookmarklet's (row 2e) starting point: the
+//    GET /api/build/tracked-players — the tracked bookmarklet's starting point: the
 //    tracked player list (getTrackedPlayers, shared with the cron scrape) and the pip_batch
 //    this click logs under (the next free step-2 batch of the current run).
 //

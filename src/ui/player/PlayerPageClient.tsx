@@ -28,6 +28,7 @@
 //                 Consistency from CONSISTENCY_MIN_SESSIONS
 //    2026-12-15 — club / grade / rank and recent form moved to a collapsible "Player summary"
 //                 MyBox, its open / closed state remembered (PLAYER_SUMMARY_OPEN_STORAGE_KEY)
+//    2026-12-29 — recent form leaves out sessions flagged as bad data
 //==============================================================================================
 
 import { useState, useEffect, useRef } from 'react'
@@ -37,6 +38,7 @@ import { MyPlayerStar } from '@/src/ui/shared/MyPlayerStar'
 import { ScoreTypeToggle, formatScoreValue, mostPlayedScoreType } from '@/src/ui/shared/ScoreTypeSelects'
 import { AppTab, AppViewSwitch } from '@/src/ui/shared/AppTab'
 import { formatRecentForm } from '@/src/lib/formatRecentForm'
+import { isCountedResult } from '@/src/lib/isCountedResult'
 import PerformanceChart from './PerformanceChart'
 import PartnersTable from './PartnersTable'
 import { ResultRow, useResultsHistoryFilters, ResultsHistoryTable, ExportAllButton, resultScoreValue } from './ResultsHistory'
@@ -407,7 +409,7 @@ export default function PlayerPageClient({ playerId }: { playerId: number }) {
 
 //----------------------------------------------------------------------------------
 //  recentFormLines — the heading's recent-form lines, one per scoring type the player
-//  has played (summaries left out): the all-time average and the average of the latest
+//  has played (summaries and bad data left out): the all-time average and the average of the latest
 //  RECENT_FORM_SESSIONS sessions (newest by date, then run id), as getRecentForm does
 //  Params: results — every result of the player
 //  Returns: the lines, in SCORING_TYPES order
@@ -415,7 +417,7 @@ export default function PlayerPageClient({ playerId }: { playerId: number }) {
 function recentFormLines(results: ResultRow[]): string[] {
   const lines = SCORING_TYPES.flatMap(score_type => {
     const played = results
-      .filter(r => r.score_type === score_type && r.is_summary !== true)
+      .filter(r => r.score_type === score_type && isCountedResult(r))
       .sort((a, b) => (a.date !== b.date ? (a.date > b.date ? -1 : 1) : b.run_id - a.run_id))
     if (played.length === 0) return []
     const values = played.map(resultScoreValue)

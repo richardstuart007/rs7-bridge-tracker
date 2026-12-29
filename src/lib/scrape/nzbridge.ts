@@ -1,4 +1,4 @@
-﻿import { parsePlayerTable, parsePlayerTableByName, parseAllPlayerMatches, parsePlayerTableFuzzy, parseAllPlayerMatchesFuzzy, parsePlayerResultsHistory, parseNzSessionPage, type ParsedPlayer, type ParsedPlayerResult, type ParsedSessionPair } from './parseHtml'
+﻿import { parsePlayerTable, parsePlayerTableByName, parsePlayerTableFuzzy, type ParsedPlayer } from './parseHtml'
 import { write_logging } from 'rs7-shared/write_logging'
 import { fetchHtml } from './fetchHtml'
 
@@ -76,82 +76,5 @@ export async function lookupPlayer(name: string): Promise<ParsedPlayer | null> {
     return parsePlayerTableFuzzy(surnameHtml, name)
   } catch {
     return null
-  }
-}
-
-//----------------------------------------------------------------------------------
-//  fetchPlayerResultsHistory — fetches and parses a player's full results-history
-//  page (?mpsr=1&mp_user=NNN); logs and returns [] on error
-//----------------------------------------------------------------------------------
-export async function fetchPlayerResultsHistory(player_nzb: number): Promise<ParsedPlayerResult[]> {
-  try {
-    const url = `${NZBRIDGE_BASE}/online-points.html?mpsr=1&mp_user=${player_nzb}`
-    return parsePlayerResultsHistory(await fetchHtml(url, 'nzbridge'))
-  } catch (err) {
-    await write_logging({ lg_functionname: 'fetchPlayerResultsHistory', lg_caller: 'nzbridge', lg_msg: `Error for NZ# ${player_nzb}: ${String(err)}`, lg_severity: 'E' })
-    return []
-  }
-}
-
-//----------------------------------------------------------------------------------
-//  fetchNzSessionPage — fetches and parses a session results page by run_id
-//  (/results.html?run_id=X); logs and returns [] on error
-//----------------------------------------------------------------------------------
-export async function fetchNzSessionPage(runId: number): Promise<ParsedSessionPair[]> {
-  try {
-    const url = `${NZBRIDGE_BASE}/results.html?run_id=${runId}`
-    return parseNzSessionPage(await fetchHtml(url, 'nzbridge'))
-  } catch (err) {
-    await write_logging({ lg_functionname: 'fetchNzSessionPage', lg_caller: 'nzbridge', lg_msg: `Error for run_id=${runId}: ${String(err)}`, lg_severity: 'E' })
-    return []
-  }
-}
-
-//----------------------------------------------------------------------------------
-//  lookupPlayerCandidates — like lookupPlayer but returns every non-archive match
-//  across all three search passes, deduplicated by player_nzb: [] = not found, length 1
-//  = unambiguous (safe to auto-assign), length > 1 = ambiguous (manual review)
-//----------------------------------------------------------------------------------
-export async function lookupPlayerCandidates(name: string): Promise<ParsedPlayer[]> {
-  try {
-    const seen = new Set<number>()
-    const results: ParsedPlayer[] = []
-
-    //----------------------------------------------------------------------------------------------
-    //  addAll — pushes each candidate whose player_nzb hasn't been seen yet into results
-    //----------------------------------------------------------------------------------------------
-    function addAll(candidates: ParsedPlayer[]) {
-      for (const c of candidates) {
-        if (!seen.has(c.player_nzb)) {
-          seen.add(c.player_nzb)
-          results.push(c)
-        }
-      }
-    }
-
-    const parts = name.trim().split(/\s+/)
-
-    // Step 1: full name search
-    const html = await fetchNzBridgePage(name)
-    if (html) addAll(parseAllPlayerMatches(html, name))
-
-    // Step 1.5: firstname%lastname wildcard
-    if (parts.length >= 2) {
-      const firstName = parts[0]
-      const lastName = parts[parts.length - 1]
-      const wildcardHtml = await fetchNzBridgePage(`${firstName} % ${lastName}`)
-      if (wildcardHtml) addAll(parseAllPlayerMatches(wildcardHtml, name))
-    }
-
-    // Step 2: surname-only search â€” fuzzy first-name match (prefix)
-    const surname = parts[parts.length - 1]
-    if (surname && surname.toLowerCase() !== name.toLowerCase()) {
-      const surnameHtml = await fetchNzBridgePage(surname)
-      if (surnameHtml) addAll(parseAllPlayerMatchesFuzzy(surnameHtml, name))
-    }
-
-    return results
-  } catch {
-    return []
   }
 }

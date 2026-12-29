@@ -1,7 +1,5 @@
 import { SessionStorageKeyPrefix } from 'rs7-shared/constants'
 
-export const ROBOT_PLAYER_NAME = 'Robot'
-
 //
 //  The app's name — the common start of every browser tab title, and the heading on Home and
 //  on the player / session page header
@@ -94,14 +92,13 @@ export const TOURNAMENT_GROUP_SQL_EXPR =
 export const AKBC_CLUB_NZB = 106
 
 //
-//  Request timeout for a single scrape HTML fetch before aborting. Used by fetchHtml.ts and by
-//  the pipeline scrape's own fetchWithTimeout. Overrideable per run via ?fetch_timeout_ms=
+//  Request timeout for a single scrape HTML fetch before aborting. Used by fetchHtml.ts
 //
 export const FETCH_TIMEOUT_MS = 15_000
 
 //
 //  Hard per-invocation ceiling (Vercel `export const maxDuration`, seconds) for the long-running
-//  pipeline routes — scrape, scrape-tracked, stats, cron/update-sessions. 300 is Vercel Pro's max
+//  pipeline routes — stats-player, stats-partner. 300 is Vercel Pro's max
 //  on the default runtime without Fluid Compute. Deploy-time only, not runtime-overrideable.
 //  Canonical value / documentation: Next.js route segment config must be a literal, so each route
 //  writes `export const maxDuration = 300` directly and keeps it in sync with this.
@@ -109,16 +106,10 @@ export const FETCH_TIMEOUT_MS = 15_000
 export const SCRAPE_MAX_DURATION_SECONDS = 300
 
 //
-//  When no session has ever been built yet, how many days back the automatic "From" date
-//  falls back to (getDateRange's fallback when tse_sessions is empty)
+//  When no session has ever been built yet, how many days back the AKBC bookmark
+//  starts (getNextScrapeDay's fallback when tse_sessions is empty)
 //
 export const SCRAPE_FALLBACK_LOOKBACK_DAYS = 30
-
-//
-//  How many tracked players one /api/build/scrape-tracked-batch cron job handles
-//  (?batch=N → LIMIT this OFFSET N*this on the pl_name-ordered tracked list)
-//
-export const TRACKED_SCRAPE_BATCH_SIZE = 5
 
 //
 //  nzbridge.co.nz's origin — the base of every scrape URL, and the only origin allowed to call
@@ -133,14 +124,10 @@ export const NZB_ORIGIN = 'https://www.nzbridge.co.nz'
 export const NZB_SEARCH_ROW_CAP = 100
 
 //
-//  nzbridge bookmarklets (rows 1e AKBC, 2e Tracked): pause before every nzbridge fetch after
+//  nzbridge bookmarklets (AKBC, Tracked): pause before every nzbridge fetch after
 //  the first; the most AKBC days per click; the most tracked session pages per click
 //
 export const NZB_BOOKMARKLET_DELAY_MS = 1_000
-//
-//  The shortest pause the "Delay (s)" box on /owner/pipeline can set for a bookmark
-//
-export const NZB_BOOKMARKLET_DELAY_MIN_MS = 1_000
 export const AKBC_BOOKMARKLET_MAX_DAYS = 14
 export const TRACKED_BOOKMARKLET_MAX_SESSIONS = 200
 
@@ -167,25 +154,79 @@ export const FORMER_CLUB_LABELS: { label: string; club_nzb: number }[] = [
 ]
 
 //
-//  MP percentage clamp bounds — a raw scraped score outside this range is treated as
-//  unreliable and clamped/reset. Used both at scrape time (normaliseScore) and again at
-//  build time (buildSteps.ts's SQL clamp on re_score_value)
+//  MP percentages a real session can have. A session with any score outside them is flagged as
+//  bad data (flagBadData.ts); the scores themselves are not changed
 //
-export const MP_PERCENTAGE_MIN = 25
-export const MP_PERCENTAGE_MAX = 75
+export const MP_PERCENTAGE_MIN = 20
+export const MP_PERCENTAGE_MAX = 90
 
 //
-//  VP score sanity check — a raw VP value above this is treated as a parse error and reset
-//  to VP_SCORE_SANITY_RESET (normaliseScore, scrape stage)
+//  The most VPs one match can give. A session with a VP score above this is an event total (the
+//  final standings of a multi-match event), so the import marks it as a summary
+//  (pipelineScrape.ts's isEventTotal)
 //
 export const VP_SCORE_SANITY_MAX = 20
+
+//
+//  The value the old scrape (deleted 2026-12-29) reset a VP score above VP_SCORE_SANITY_MAX to.
+//  Kept for the reason shown on the sessions it changed (DATA_CODE_REASONS)
+//
 export const VP_SCORE_SANITY_RESET = 10
 
 //
-//  Hard ceiling applied to any VP score at build time (buildSteps.ts's SQL), regardless of
-//  the scrape-stage sanity check above
+//  Tell an event total from a real cross-IMP score in a XIMP session with a score above
+//  VP_SCORE_SANITY_MAX: every Swiss match averages SWISS_MATCH_AVERAGE_VP across the field, so the
+//  field average of a total is a multiple of it (within SWISS_AVERAGE_TOLERANCE); a real
+//  cross-IMP average falls anywhere
 //
-export const VP_SCORE_HARD_CAP = 999
+export const SWISS_MATCH_AVERAGE_VP = 10
+export const SWISS_AVERAGE_TOLERANCE = 0.1
+
+//
+//  Limits on an imported score of any type: Build Results cuts a score outside them to the limit
+//  (buildSteps.ts), and flagBadData.ts flags a session with a score at either one as bad data.
+//  Neither may go past 999.99, the most tre_results.re_score_value can hold
+//
+export const SCORE_LIMIT_MIN = -999
+export const SCORE_LIMIT_MAX = 999
+
+//
+//  The codes in tse_sessions.se_data_code: DATA_CODE_GOOD, or why the session's scores can't be
+//  trusted (NULL = not checked yet). flagBadData.ts sets good and the first five bad ones;
+//  scoresReset and negativesMissing are only set by hand, for damage done by the old import
+//
+export const DATA_CODE_GOOD = '0'
+export const BAD_DATA_CODES = {
+  scoreCutOff:      'A',
+  unknownScoreType: 'B',
+  negativeVp:       'C',
+  vpLabelledXimp:   'D',
+  impossibleMp:     'E',
+  scoresReset:      'F',
+  negativesMissing: 'H',
+} as const
+
+//
+//  What each data code means: shown beside the "Bad data" badge, and written to the snapshot
+//  export as SNAPSHOT_EXPORT_DATA_CODES
+//
+export const DATA_CODE_REASONS: Record<string, string> = {
+  [DATA_CODE_GOOD]:                  'Good',
+  [BAD_DATA_CODES.scoreCutOff]:      'A score was cut off at the limit',
+  [BAD_DATA_CODES.unknownScoreType]: 'Unknown score type',
+  [BAD_DATA_CODES.negativeVp]:       'Negative scores: probably IMPs, not VPs',
+  [BAD_DATA_CODES.vpLabelledXimp]:   `Scores are 0 to ${VP_SCORE_SANITY_MAX}: probably VPs, not XIMPs`,
+  [BAD_DATA_CODES.impossibleMp]:     `A percentage is below ${MP_PERCENTAGE_MIN} or above ${MP_PERCENTAGE_MAX}`,
+  [BAD_DATA_CODES.scoresReset]:      `Scores were reset to ${VP_SCORE_SANITY_RESET} at import`,
+  [BAD_DATA_CODES.negativesMissing]: 'Negative scores are missing',
+}
+
+//
+//  SQL condition for the sessions that count in the stats: not an event summary and not flagged
+//  as bad data (NULL = not checked yet, still counted). The browser-side twin is
+//  isCountedResult.ts: keep the two the same
+//
+export const COUNTED_SESSION_SQL = `se_is_summary IS NOT TRUE AND COALESCE(se_data_code, '${DATA_CODE_GOOD}') = '${DATA_CODE_GOOD}'`
 
 //
 //  Sentinel s1_score_type/se_score_type value for a scraped score whose suffix isn't a recognized
@@ -196,36 +237,28 @@ export const VP_SCORE_HARD_CAP = 999
 export const UNKNOWN_SCORE_TYPE = 'UNK'
 
 //
-//  Hard ceiling applied to any XIMP (cross-IMPs) score at build time (buildSteps.ts's SQL) — a
-//  single clamp only, no separate scrape-stage sanity-reset step (unlike VP's two-stage check)
-//
-export const XIMP_SCORE_HARD_CAP = 200
-
-//
 //  Row caps for the two player-search server actions (players.ts)
 //
 export const PLAYER_SEARCH_LIMIT = 20
 export const PLAYER_SEARCH_ALL_LIMIT = 30
 
 //
-//  Number of most-recent run_ids offered in the Pipeline page's run-id picker (pipelineLog.ts)
-//
-export const PIPELINE_RECENT_RUN_IDS_LIMIT = 10
-
-//
 //  /owner Snapshot Export tab (exportSnapshot.ts) — the file rs7-bridge-tracker-native
 //  imports. The folder is inside the project and not in git. The version, tables and columns are
-//  that app's "import format v1", which it checks exactly: change them only together with the app.
+//  that app's "import format v1": it needs every column it reads and ignores extra tables and columns, so
+//  remove or rename one only together with the app.
 //  '::float8' makes the driver return a number instead of a string, '::text' keeps a date from
 //  shifting with the time zone; the exported column name is the part before '::'.
+//  SNAPSHOT_EXPORT_DATA_CODES names the file's list of DATA_CODE_REASONS, which is not a table.
 //  Left out on purpose: pl_tracked, a1_a1id, a2_a2id
 //
 export const SNAPSHOT_EXPORT_FOLDER = 'exported_data'
 export const SNAPSHOT_EXPORT_FILENAME = 'rs7-bridge-tracker-snapshot.json'
 export const SNAPSHOT_EXPORT_VERSION = 1
+export const SNAPSHOT_EXPORT_DATA_CODES = 'data_codes'
 export const SNAPSHOT_EXPORT_TABLES: { table: string; columns: string[] }[] = [
   { table: 'tpl_players', columns: ['pl_plid', 'pl_name', 'pl_player_nzb', 'pl_rank', 'pl_grade', 'pl_rating::float8', 'pl_a_points::float8', 'pl_b_points::float8', 'pl_c_points::float8', 'pl_club_nzb'] },
-  { table: 'tse_sessions', columns: ['se_seid', 'se_date::text', 'se_day_of_week', 'se_score_type', 'se_run_id', 'se_event_name', 'se_tournament', 'se_event_type', 'se_is_summary', 'se_club_nzb'] },
+  { table: 'tse_sessions', columns: ['se_seid', 'se_date::text', 'se_day_of_week', 'se_score_type', 'se_run_id', 'se_event_name', 'se_tournament', 'se_event_type', 'se_is_summary', 'se_club_nzb', 'se_data_code'] },
   { table: 'tre_results', columns: ['re_reid', 're_seid', 're_paid', 're_score_value::float8'] },
   { table: 'tpa_partners', columns: ['pa_paid', 'pa_plid1', 'pa_plid2'] },
   { table: 'ta1_player_stats', columns: ['a1_plid', 'a1_group', 'a1_period', 'a1_score_type', 'a1_sessions', 'a1_score_avg::float8', 'a1_score_stddev::float8', 'a1_avg_rank', 'a1_group_total', 'a1_pct_rank::float8'] },

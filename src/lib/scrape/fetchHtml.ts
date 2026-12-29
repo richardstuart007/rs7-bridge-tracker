@@ -88,13 +88,3 @@ async function fetchWithTimeout(url: string): Promise<Response> {
     clearTimeout(timer)
   }
 }
-
-//----------------------------------------------------------------------------------
-//  web_cache_size — current number of cached URLs
-//----------------------------------------------------------------------------------
-export function web_cache_size(): number { return _webCache.size }
-
-//----------------------------------------------------------------------------------
-//  web_cache_clear — empties the web cache
-//----------------------------------------------------------------------------------
-export function web_cache_clear(): void  { _webCache.clear() }

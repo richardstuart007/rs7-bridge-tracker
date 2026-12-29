@@ -22,13 +22,15 @@
 //
 //  2) NOTES
 //    The Run ID column and filter show only when NEXT_PUBLIC_APPENV_ISDEV is 'true' (local);
-//    the export always has Run ID. The Summary column shows the badge on summary rows only.
+//    the export always has Run ID. The Summary column shows the badge on summary rows only,
+//    and the "Bad data" badge on rows whose session is flagged (left out of the stats).
 //    Dates show "12 Dec 2026" (the Day column has the weekday); the CSV keeps YYYY-MM-DD.
 //
 //  3) CHANGE HISTORY
 //    2026-12-14 — new: moved out of PlayerPageClient so the partnership page can use it; one
 //                 Score column in place of % / VP / XIMP; Place column; "Event" heading; Run ID
 //                 only when ISDEV; row click by router with ?plid=; one "Export all data"
+//    2026-12-29 — "Bad data" badge in the Summary column, and a Bad data column in the export
 //==============================================================================================
 
 import { useState, useEffect, useMemo, useRef } from 'react'
@@ -42,6 +44,8 @@ import { FilterDayOfWeek } from '@/src/ui/shared/FilterDayOfWeek'
 import { FilterIsSummary } from '@/src/ui/shared/FilterIsSummary'
 import { FilterPlid } from '@/src/ui/shared/FilterPlid'
 import { FilterRunId } from '@/src/ui/shared/FilterRunId'
+import { BadDataBadge } from '@/src/ui/shared/BadDataBadge'
+import { badDataReason } from '@/src/lib/isCountedResult'
 import { ScoreTypeSelect, formatScoreValue } from '@/src/ui/shared/ScoreTypeSelects'
 import { formatSessionDate } from '@/src/lib/formatSessionDate'
 import MyPaginationFooter from 'rs7-shared/MyPaginationFooter'
@@ -66,6 +70,7 @@ export interface ResultRow {
   tournament:         string
   event_type:         string
   is_summary:         boolean | null
+  se_data_code:       string | null   // DATA_CODE_GOOD, or why the session is bad data; null not checked
   percentage:         number | null
   vp:                 number | null
   ximp:               number | null
@@ -389,6 +394,7 @@ export function ResultsHistoryTable({ history, playerId, showPartner }: {
                 <td className='row-cell text-xs text-gray-500'>{r.score_type}</td>
                 <td className='row-cell'>
                   {r.isSummary && <span className='rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-700'>Summary</span>}
+                  <BadDataBadge se_data_code={r.se_data_code} />
                 </td>
                 <td className='row-cell text-right text-xs text-gray-600 whitespace-nowrap'>{r.placeText}</td>
                 <td className='row-cell text-right font-medium text-xs'>{r.scoreText}</td>
@@ -444,7 +450,7 @@ export function ExportAllButton({ player, results, fileName }: {
 //----------------------------------------------------------------------------------------------
 function buildResultsCSV(player: { pl_name: string; pl_player_nzb: number | null }, rows: ResultRow[]): string {
   const header = ['Player', 'NZB#', 'Run ID', 'Date', 'Day', 'Partner', 'Partner NZB#', 'Event', 'Club',
-    'Tournament', 'Event Type', 'Scoring', 'Summary', 'Place', 'Pairs', 'Score']
+    'Tournament', 'Event Type', 'Scoring', 'Summary', 'Bad data', 'Place', 'Pairs', 'Score']
   const dataRows = rows.map(r => [
     player.pl_name,
     player.pl_player_nzb ?? '',
@@ -459,6 +465,7 @@ function buildResultsCSV(player: { pl_name: string; pl_player_nzb: number | null
     r.event_type,
     r.score_type,
     r.is_summary === true ? 'Summary' : r.is_summary === null ? '?' : 'Session',
+    badDataReason(r.se_data_code),
     r.place ?? '',
     r.pairs ?? '',
     resultScoreValue(r).toFixed(2),

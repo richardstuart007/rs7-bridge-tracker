@@ -1,8 +1,7 @@
 //==============================================================================================
 //  1) DESCRIPTION
 //    POST /api/build/tracked-done — the tracked bookmarklet's last call: logs the click's
-//    combined step 2 row (pip_batch = the click's batch, no sub_sub), the counterpart of the
-//    "Tracked batch N" row the cron route scrape-tracked-batch writes.
+//    combined step 2 row (pip_batch = the click's batch, no sub_sub).
 //
 //    Parameters:
 //      request body — JSON { batch, players, sessions_fetched, pairs, sessions, results,

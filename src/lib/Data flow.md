@@ -28,16 +28,16 @@ user's own browser and posted to the local app (locallocal) by bookmarklets:
 
 | Bookmark | Group | What it posts |
 |---|---|---|
-| 1e (AKBC tab) | `akbc` | One day of the AKBC club search (`results.html?mp_filter_club=106&date_start=&date_end=`), then each session's results page |
-| 2e (Tracked tab) | `tracked` | Each tracked player's history (`online-points.html?mp_user=<player_nzb>`), then each missing session's results page |
+| AKBC scrape | `akbc` | One day of the AKBC club search (`results.html?mp_filter_club=106&date_start=&date_end=`), then each session's results page |
+| Players scrape | `tracked` | Each tracked player's history (`online-points.html?mp_user=<player_nzb>`), then each missing session's results page |
 
 The installed bookmark is only a loader: each click fetches the current script from
-`GET /api/build/bookmark-script`, built with the settings saved by the row's Run in
-`tbm_bookmarks` (delay, gap-fill start, re-check).
+`GET /api/build/bookmark-script`. An AKBC click starts with the last day searched, so a day that
+stopped part-way is completed.
 
 Each posted page goes to `POST /api/build/import-akbc-page` → `importAkbcPage(html, onlyRunId, group)`.
 
-After loading, the Finish steps (Build Partners, Player Stats, Partner Stats) run on locallocal,
+After loading, the statistics steps (Build Partners, Player Stats, Partner Stats) run on locallocal,
 then dbadmin copies locallocal → prod.
 
 ---
@@ -103,10 +103,13 @@ SELECT COUNT(*) FROM tse_sessions WHERE se_club_nzb = 0;
 
 1. Upserts a `tpa_partners` row for each pair (`pa_plid1` / `pa_plid2`).
 2. Inserts one `tre_results` row per (session, partnership): `re_score_value` from
-   `s2_score_value`, clamped to 25–75 for MP and capped at 999 for VP. Its meaning comes from the
-   session's `se_score_type`.
+   `s2_score_value`, cut off at `SCORE_LIMIT_MIN` / `SCORE_LIMIT_MAX` (constants.ts). Its meaning comes from the session's
+   `se_score_type`.
+3. `flagBadData.ts` checks every session whose `se_data_code` is NULL and records the reason (a code, see `DATA_CODE_REASONS` in constants.ts) its
+   scores can't be trusted, or `0` when they are good. Flagged sessions are shown but left
+   out of the stats. Set `se_data_code` to `0` after a manual fix; it is not flagged again.
 
-**Reads:** `ts2_results`, `tse_sessions`, `tpl_players`. **Writes:** `tpa_partners`, `tre_results`.
+**Reads:** `ts2_results`, `tse_sessions`, `tpl_players`. **Writes:** `tpa_partners`, `tre_results`, `tse_sessions` (`se_data_code`).
 
 ```sql
 SELECT re_reid, re_seid, re_paid, re_score_value
@@ -126,7 +129,8 @@ FROM tre_results WHERE re_seid = <seid>;
 **Code:** `stats.ts` `rebuildPlayerStats` / `rebuildPartnerStats` (`statsCompute.ts`).
 
 For each tournament group (A, B, C, All) and score type present, computes session count,
-`score_avg`, `score_stddev` and ranks, skipping summary sessions (`se_is_summary`).
+`score_avg`, `score_stddev` and ranks, skipping summary sessions (`se_is_summary`) and
+sessions flagged as bad data (`se_data_code`).
 
 **Reads:** `tre_results`, `tse_sessions`, `tpa_partners`.
 **Writes:** `ta1_player_stats` (one row per player, group, score type),
@@ -150,7 +154,7 @@ FROM ta2_partner_stats WHERE a2_paid = <paid>;
 | `tpl_players` | `pl_plid`, `pl_name`, `pl_player_nzb`, `pl_club_nzb`, `pl_rank`, `pl_grade`, `pl_rating`, `pl_a/b/c_points`, `pl_tracked` |
 | `ts1_sessions` | Staging sessions: `s1_run_id`, `s1_date`, `s1_club` (label as scraped), `s1_club_nzb`, `s1_event_name`, `s1_score_type`, `s1_event_type`, `s1_tournament`, `s1_is_summary` |
 | `ts2_results` | Staging pair scores: `s2_run_id`, `s2_plid1`, `s2_plid2`, `s2_score_value` |
-| `tse_sessions` | `se_seid`, `se_run_id`, `se_date`, `se_day_of_week`, `se_club_nzb`, `se_event_name`, `se_score_type`, `se_event_type`, `se_tournament`, `se_is_summary` |
+| `tse_sessions` | `se_seid`, `se_run_id`, `se_date`, `se_day_of_week`, `se_club_nzb`, `se_event_name`, `se_score_type`, `se_event_type`, `se_tournament`, `se_is_summary`, `se_data_code` |
 | `tpa_partners` | `pa_paid`, `pa_plid1`, `pa_plid2` |
 | `tre_results` | `re_reid`, `re_seid`, `re_paid`, `re_score_value` |
 | `ta1_player_stats` | Per player / group / score type stats |

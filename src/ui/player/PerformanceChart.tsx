@@ -18,6 +18,7 @@
 //    2026-12-14 — "All partners" line (ticked at the start, own chip); Smooth starts at
 //                 RECENT_FORM_SESSIONS, choices from CHART_SMOOTHING_OPTIONS; the chart's own
 //                 Export CSV removed (the page's "Export all data" replaces it)
+//    2026-12-29 — sessions flagged as bad data left out
 //==============================================================================================
 
 import { useMemo, useState, useEffect, useRef } from 'react'
@@ -27,6 +28,7 @@ import { GraphStructure, Datasets } from '@/src/ui/graphs/graph_types'
 import { MyButton } from 'rs7-shared/MyButton'
 import MySelect from 'rs7-shared/MySelect'
 import { saveBackNav } from 'rs7-shared/useBackNav'
+import { isCountedResult } from '@/src/lib/isCountedResult'
 import { BACK_KEY, CHART_TOP_N_PRESELECTED, SCORING_TYPES, RECENT_FORM_SESSIONS, CHART_SMOOTHING_OPTIONS } from '@/src/lib/constants'
 
 interface ResultRow {
@@ -41,6 +43,7 @@ interface ResultRow {
   partner_id:   number
   partner_name: string
   is_summary?:  boolean | null
+  se_data_code?: string | null
 }
 
 interface Props {
@@ -95,7 +98,7 @@ export default function PerformanceChart({ results, score_type, showAllPartners 
 
   const sorted = useMemo(() =>
     [...results]
-      .filter(r => r.score_type === score_type && r.is_summary !== true)
+      .filter(r => r.score_type === score_type && isCountedResult(r))
       .sort((a, b) => (a.date < b.date ? -1 : 1))
   , [results, score_type])
 

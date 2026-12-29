@@ -34,8 +34,15 @@ Disable the Vercel crons — nzbridge's Cloudflare check blocks them; keep the f
 - [x] PipelineTable.tsx: remove Run All Cron and everything listed in decision 4; update the header and comments
 - [x] .claude/CLAUDE.md: Production + Cron sections say the crons are disabled since 2026-12-11 and why, where the list now lives, and how to re-enable (copy the crons back into vercel.json + #commit)
 - [x] npx tsc --noEmit — clean
-- [ ] `#commit` (when the user types it) — the push deploys, and Vercel then drops the scheduled crons
-- [ ] User checks Vercel → rs7-bridge-tracker → Settings → Cron Jobs shows none, and no cron runs on prod the next day (12:50–15:25 UTC)
+- [x] (closed, see Closed) `#commit` (when the user types it) — the push deploys, and Vercel then drops the scheduled crons
+- [x] (closed, see Closed) User checks Vercel → rs7-bridge-tracker → Settings → Cron Jobs shows none, and no cron runs on prod the next day (12:50–15:25 UTC)
+
+## Closed
+Closed 2026-12-29 at the user's request:
+- Committed and pushed 2026-12-12 (`66bf6fe`); vercel.json has had no crons since. Vercel's Cron Jobs page was not
+  looked at by Claude.
+- `vercel.old.json` and the routes the crons called were deleted 2026-12-29 (PLAN_bad-data-flag step 23); they are in
+  commit `cef2adb`.
 
 ## Changes
 ### vercel.old.json (new)

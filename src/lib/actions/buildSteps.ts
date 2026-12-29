@@ -3,7 +3,8 @@
 import { table_query } from 'rs7-shared/table_query'
 import { write_logging } from 'rs7-shared/write_logging'
 import { logPipelineStep, resolvePipRunId } from '@/src/lib/actions/pipelineLog'
-import { MP_PERCENTAGE_MIN, MP_PERCENTAGE_MAX, VP_SCORE_HARD_CAP, UNKNOWN_SCORE_TYPE, XIMP_SCORE_HARD_CAP, NO_CLUB_NZB } from '@/src/lib/constants'
+import { flagBadData } from '@/src/lib/actions/flagBadData'
+import { UNKNOWN_SCORE_TYPE, NO_CLUB_NZB, SCORE_LIMIT_MIN, SCORE_LIMIT_MAX } from '@/src/lib/constants'
 
 export type BuildSessionsResult = { inserted: number; skipped: number; total: number }
 export type BuildResultsResult  = { inserted: number }
@@ -134,7 +135,8 @@ export async function buildSessionsFromStaging(forceNewRun = false, fromDate?: s
 //  buildResultsFromStaging — ts2_results → tpa_partners + tre_results. Optional
 //  fromDate/toDate scopes it (via the joined tse_sessions.se_date) — same
 //  both/to-only/from-only/neither semantics as buildSessionsFromStaging. Same `group`
-//  and `skipLog` meaning as buildSessionsFromStaging.
+//  and `skipLog` meaning as buildSessionsFromStaging. Scores are stored as staged, cut
+//  off at SCORE_LIMIT_MIN / SCORE_LIMIT_MAX; flagBadData then checks the new sessions, before any stats are worked out.
 //----------------------------------------------------------------------------------
 export async function buildResultsFromStaging(forceNewRun = false, fromDate?: string, toDate?: string, group: 'akbc' | 'tracked' = 'akbc', skipLog = false): Promise<BuildResultsResult> {
   const t0 = Date.now()
@@ -165,14 +167,7 @@ export async function buildResultsFromStaging(forceNewRun = false, fromDate?: st
     table: 'tre_results',
     query: `INSERT INTO tre_results (re_seid, re_paid, re_score_value)
             SELECT DISTINCT ON (se_seid, pa_paid) se_seid, pa_paid,
-              CASE WHEN s1_score_type = 'VP'
-                THEN LEAST(${VP_SCORE_HARD_CAP}.0, s2_score_value)
-                WHEN s1_score_type = 'XIMP'
-                THEN LEAST(${XIMP_SCORE_HARD_CAP}.0, s2_score_value)
-                WHEN s1_score_type = '${UNKNOWN_SCORE_TYPE}'
-                THEN s2_score_value
-                ELSE LEAST(${VP_SCORE_HARD_CAP}.0, GREATEST(${MP_PERCENTAGE_MIN}.0, LEAST(${MP_PERCENTAGE_MAX}.0, s2_score_value)))
-              END
+              GREATEST(${SCORE_LIMIT_MIN}, LEAST(${SCORE_LIMIT_MAX}, s2_score_value))
             FROM ts2_results
             JOIN tse_sessions ON se_run_id  = s2_run_id
             JOIN ts1_sessions ON s1_run_id  = s2_run_id
@@ -189,6 +184,8 @@ export async function buildResultsFromStaging(forceNewRun = false, fromDate?: st
   const result = insertResult.data as { re_reid: number }[]
 
   const inserted = result.length
+
+  await flagBadData()
 
   if (!skipLog) {
     await logPipelineStep({

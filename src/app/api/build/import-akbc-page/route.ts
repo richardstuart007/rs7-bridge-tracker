@@ -1,19 +1,18 @@
 //==============================================================================================
 //  1) DESCRIPTION
 //    POST /api/build/import-akbc-page — imports an AKBC club/date search page saved from a
-//    browser (nzbridge's Cloudflare check blocks the scrape's server fetches). Runs the same
-//    steps as /api/build/scrape-akbc-day after its fetch: importAkbcPage (parse + write
+//    browser (nzbridge's Cloudflare check blocks server fetches). Runs importAkbcPage (parse + write
 //    ts1/ts2) → Build Sessions + Build Results for the page's date range (skipLog) → one
 //    combined pip_step 1 row, step_name `Import AKBC <from>–<to>`, under the current run's next
-//    free pip_batch (nextPipBatch) so it gets its own Summary row.
+//    free pip_batch (nextPipBatch) so it gets its own log row.
 //
 //    Parameters:
 //      request body — the saved page's HTML, as plain text
 //      ?run_id=N    — optional: the page is that one session's own page (bookmarklets); only
 //                     its rows are written and the row cap check is skipped
-//      ?day=YYYY-MM-DD — optional: the day searched (bookmark 1e), logged as searched when
+//      ?day=YYYY-MM-DD — optional: the day searched (the AKBC bookmark), logged as searched when
 //                     the page holds no sessions
-//      ?group=tracked — optional: the tracked bookmarklet (row 2e). Builds as group 'tracked'
+//      ?group=tracked — optional: the tracked bookmarklet. Builds as group 'tracked'
 //                     and writes NO log row — the click's per-player rows and its combined
 //                     row come from /api/build/tracked-missing and /api/build/tracked-done
 //
@@ -24,9 +23,9 @@
 //
 //  2) NOTES
 //    No CRON_SECRET check — same as start-run / partners / stats; manual use from
-//    /owner/pipeline only. Staging is not truncated (matches scrape-akbc-day); both builds are
+//    /owner/pipeline only. Staging is not truncated; both builds are
 //    limited to the page's date range.
-//    Also called by the AKBC bookmarklet (row 1e) from a page on nzbridge.co.nz, so every reply
+//    Also called by the AKBC bookmarklet from a page on nzbridge.co.nz, so every reply
 //    carries nzbCorsHeaders() and OPTIONS answers the browser's preflight.
 //
 //  3) CHANGE HISTORY
@@ -83,7 +82,7 @@ export async function POST(request: NextRequest) {
     const results  = await buildResultsFromStaging(false, imported.from_date, imported.to_date, group, true)
 
     //
-    //  AKBC (1d / 1e): one step 1 row per import under the next free batch. Tracked (2e): no
+    //  AKBC: one step 1 row per import under the next free batch. Tracked: no
     //  row here — tracked-missing logs each player and tracked-done the click's combined row
     //
     let batch: number | null = null

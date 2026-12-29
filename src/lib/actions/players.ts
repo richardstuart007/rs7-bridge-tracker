@@ -7,7 +7,7 @@ import { table_count } from 'rs7-shared/table_count'
 import { table_upsert } from 'rs7-shared/table_upsert'
 import { table_query } from 'rs7-shared/table_query'
 import { write_logging } from 'rs7-shared/write_logging'
-import { PLAYER_SEARCH_LIMIT, PLAYER_SEARCH_ALL_LIMIT, ARCHIVE_CLUB_NZB, STATS_PERIOD_ALL, RECENT_FORM_SESSIONS } from '@/src/lib/constants'
+import { PLAYER_SEARCH_LIMIT, PLAYER_SEARCH_ALL_LIMIT, ARCHIVE_CLUB_NZB, STATS_PERIOD_ALL, RECENT_FORM_SESSIONS, COUNTED_SESSION_SQL } from '@/src/lib/constants'
 import { getClubNzbByLabel, matchClubNzb } from '@/src/lib/clubs'
 
 const PLAYERS_TABLE = 'tpl_players'
@@ -386,7 +386,7 @@ export type RecentFormRow = {
 
 //----------------------------------------------------------------------------------
 //  getRecentForm — for each given player and scoring type: the all-time average and the
-//  average of their latest RECENT_FORM_SESSIONS sessions (summaries left out, newest by
+//  average of their latest RECENT_FORM_SESSIONS sessions (summaries and bad data left out, newest by
 //  se_date then se_run_id). Worked out from tre_results, the same way the player page
 //  works it out from the results it loads. Used by the home page's My players list
 //  Params: plids — the players' pl_plid values
@@ -409,7 +409,7 @@ export async function getRecentForm(plids: number[]): Promise<RecentFormRow[]> {
         JOIN tse_sessions ON se_seid = re_seid
         JOIN tpa_partners ON pa_paid = re_paid
         CROSS JOIN LATERAL unnest(ARRAY[pa_plid1, pa_plid2]) AS u(plid)
-        WHERE se_is_summary IS NOT TRUE
+        WHERE ${COUNTED_SESSION_SQL}
           AND (pa_plid1 IN (${plidList}) OR pa_plid2 IN (${plidList}))
           AND u.plid IN (${plidList})
       )

@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { SCORE_LIMIT_MIN, SCORE_LIMIT_MAX, SWISS_MATCH_AVERAGE_VP, VP_SCORE_SANITY_MAX } from '@/src/lib/constants'
 
 const H4 = 'text-base font-semibold text-gray-800 mt-6 mb-2 first:mt-0'
 const H5 = 'text-xs font-medium text-gray-500 uppercase tracking-wide mt-4 mb-1'
@@ -40,7 +41,7 @@ function NzbridgeSection() {
       <h4 className={H4}>Consumers</h4>
       <h5 className={H5}>Scrape AKBC / Scrape Tracked Players</h5>
       <p className={P}>
-        <Code>pipelineScrape.ts</Code>&apos;s <Code>scrapeClubSessions</Code>/<Code>scrapeTrackedPlayerSessions</Code> — feed <Code>ts1_sessions</Code> + <Code>ts2_results</Code>.
+        <Code>pipelineScrape.ts</Code>&apos;s <Code>importAkbcPage</Code> — takes the pages the two nzbridge bookmarks send, and feeds <Code>ts1_sessions</Code> + <Code>ts2_results</Code>.
       </p>
     </div>
   )
@@ -118,7 +119,7 @@ function Ts2ResultsSection() {
       <ol className={OL}>
         <li>Split <Code>player_names</Code> into one pair (2 players) or two pairs (4 players, teams event)</li>
         <li>Get-or-create each player by name in <Code>tpl_players</Code></li>
-        <li>Normalize score - MP outside 25–75 defaults to 50; VP over 20 defaults to 10</li>
+        <li>Keep the score exactly as shown. An event total (VP over {VP_SCORE_SANITY_MAX}; XIMP over {VP_SCORE_SANITY_MAX} with a field average that is a multiple of {SWISS_MATCH_AVERAGE_VP}) marks the session <Code>s1_is_summary</Code></li>
         <li>Upsert one row per <Code>(run_id, plid1, plid2)</Code> - plid1/plid2 stored as (min, max) of the two ids</li>
       </ol>
 
@@ -134,7 +135,7 @@ function Ts2ResultsSection() {
 
       <h4 className={H4}>Rules/gotchas</h4>
       <ul className={UL}>
-        <li>Score is already normalized (clamped/defaulted) at scrape time here — see tre_results Rules/gotchas for the second, final clamp Build Results applies.</li>
+        <li>Scores are stored exactly as nzbridge shows them; Build Results flags a session whose scores can&apos;t be right (<Code>se_data_code</Code>).</li>
       </ul>
     </div>
   )
@@ -178,7 +179,7 @@ function TseSessionsSection() {
       <h5 className={H5}>Build Results</h5>
       <p className={P}>Joined for date/scoring context (<Code>se_score_type</Code>, <Code>se_date</Code>).</p>
       <h5 className={H5}>Update Stats</h5>
-      <p className={P}>Joined for the <Code>se_is_summary</Code> filter and tournament-group derivation (<Code>se_tournament</Code>).</p>
+      <p className={P}>Joined for the <Code>se_is_summary</Code> / <Code>se_data_code</Code> filter and tournament-group derivation (<Code>se_tournament</Code>).</p>
       <h5 className={H5}>Home / Session detail / Rankings pages</h5>
       <p className={P}>
         Session listings — <Code>getRecentSessions</Code>/<Code>getSessionsByYear</Code>/<Code>getSessionById</Code> etc. (<Code>sessions.ts</Code>).
@@ -201,7 +202,7 @@ function TreResultsSection() {
       <h4 className={H4}>Purpose</h4>
       <p className={P}>
         Production: one row per player per session. <Code>re_score_value</Code> holds the session's value
-        regardless of scoring type — clamped to 25–75 for MP, hard-capped at 999 for VP; the
+        regardless of scoring type, as nzbridge shows it but cut off at {SCORE_LIMIT_MIN} / {SCORE_LIMIT_MAX}; the
         containing session's <Code>tse_sessions.se_score_type</Code> says which interpretation applies.
         <Code>re_paid</Code> links to the partnership via <Code>tpa_partners</Code>.
       </p>
@@ -218,7 +219,8 @@ function TreResultsSection() {
       <h5 className={H5}>Details</h5>
       <ol className={OL}>
         <li>Upsert <Code>tpa_partners</Code> - distinct pairs from <Code>ts2_results</Code> not yet resulted, <Code>ON CONFLICT (pa_plid1, pa_plid2) DO NOTHING</Code></li>
-        <li>Insert <Code>tre_results</Code> - percentage clamped 25–75 (MP) or VP capped at 999, one row per <Code>(session, partnership)</Code> via <Code>DISTINCT ON (se_seid, pa_paid)</Code></li>
+        <li>Insert <Code>tre_results</Code> - score as staged, cut off at {SCORE_LIMIT_MIN} / {SCORE_LIMIT_MAX}, one row per <Code>(session, partnership)</Code> via <Code>DISTINCT ON (se_seid, pa_paid)</Code></li>
+        <li>Flag bad data - <Code>flagBadData</Code> checks every session whose <Code>se_data_code</Code> is NULL and records a code: good, or the reason it is bad (<Code>DATA_CODE_REASONS</Code>); flagged sessions are shown but left out of the stats</li>
       </ol>
 
       <h4 className={H4}>Output</h4>
@@ -266,8 +268,8 @@ function TpaPartnersSection() {
         <Code>buildAllPartnerStats()</Code> (<Code>players.ts</Code>) — a single{' '}
         <Code>COUNT(*) FROM tpa_partners</Code>, no writes, no other input. Status-only: reports the
         current <Code>tpa_partners</Code> row count on the Owner &gt; Pipeline &quot;Finish&quot; tab; no
-        downstream writer depends on it running. Called by both the manual{' '}
-        <Code>/api/build/partners</Code> route and the full-pipeline cron.
+        downstream writer depends on it running. Called by the{' '}
+        <Code>/api/build/partners</Code> route.
       </p>
       <h5 className={H5}>Update Stats</h5>
       <p className={P}>Joined to <Code>tre_results</Code> for player-stats aggregation, and directly for partner-stats aggregation.</p>
@@ -306,7 +308,7 @@ function UpdateStatsSection() {
       <h5 className={H5}>Details</h5>
       <ol className={OL}>
         <li>Group derivation - <Code>TOURNAMENT_GROUP_SQL_EXPR</Code>: last character of <Code>se_tournament</Code> is <Code>&apos;A&apos;</Code> or <Code>&apos;B&apos;</Code>, else defaults to <Code>TOURNAMENT_DEFAULT_GROUP</Code> (<Code>&apos;C&apos;</Code>)</li>
-        <li>Player stats - grouped by player and scoring type (via <Code>unnest(ARRAY[pa_plid1, pa_plid2])</Code>, <Code>GROUP BY ..., se_score_type</Code>) — session count, average and stddev per scoring type present, filtered to <Code>se_is_summary IS NOT TRUE</Code></li>
+        <li>Player stats - grouped by player and scoring type (via <Code>unnest(ARRAY[pa_plid1, pa_plid2])</Code>, <Code>GROUP BY ..., se_score_type</Code>) — session count, average and stddev per scoring type present, leaving out summaries and sessions flagged as bad data (<Code>COUNTED_SESSION_SQL</Code>)</li>
         <li>Partner stats - same aggregation, grouped by <Code>re_paid</Code> directly (no unnest)</li>
         <li>Upsert - <Code>ON CONFLICT (a1_plid, a1_group, a1_score_type)</Code> / <Code>(a2_paid, a2_group, a2_score_type)</Code>, so each group can be re-run independently</li>
       </ol>
@@ -434,7 +436,7 @@ function ScrapeSection() {
       <ul className={UL}>
         <li>Scrape AKBC truncates <Code>ts1_sessions</Code>/<Code>ts2_results</Code> on every run (not incremental); Scrape Tracked Players never truncates.</li>
         <li>A session already captured by a <em>previous</em> run — via either scrape step — is never re-fetched, since <Code>batchCheckMissing</Code> checks both <Code>tse_sessions</Code> and <Code>ts1_sessions</Code> together.</li>
-        <li>Score is already normalized (clamped/defaulted) at scrape time — MP outside 25–75 defaults to 50; VP over 20 defaults to 10 (Build Results applies a second, final clamp later).</li>
+        <li>Scores are stored exactly as shown; an event total marks the session <Code>s1_is_summary</Code>, and Build Results flags bad data (<Code>se_data_code</Code>).</li>
       </ul>
     </div>
   )
@@ -478,7 +480,7 @@ function BuildSessionsSection() {
       <h5 className={H5}>Build Results</h5>
       <p className={P}>Joined for date/scoring context (<Code>se_score_type</Code>, <Code>se_date</Code>).</p>
       <h5 className={H5}>Update Stats</h5>
-      <p className={P}>Joined for the <Code>se_is_summary</Code> filter and tournament-group derivation (<Code>se_tournament</Code>).</p>
+      <p className={P}>Joined for the <Code>se_is_summary</Code> / <Code>se_data_code</Code> filter and tournament-group derivation (<Code>se_tournament</Code>).</p>
       <h5 className={H5}>Home / Session detail / Rankings pages</h5>
       <p className={P}>Session listings.</p>
 
@@ -511,7 +513,8 @@ function BuildResultsSection() {
       <h5 className={H5}>Details</h5>
       <ol className={OL}>
         <li>Upsert <Code>tpa_partners</Code> - distinct pairs from <Code>ts2_results</Code> not yet resulted, <Code>ON CONFLICT (pa_plid1, pa_plid2) DO NOTHING</Code></li>
-        <li>Insert <Code>tre_results</Code> - percentage clamped 25–75 (MP) or VP capped at 999, one row per <Code>(session, partnership)</Code> via <Code>DISTINCT ON (se_seid, pa_paid)</Code></li>
+        <li>Insert <Code>tre_results</Code> - score as staged, cut off at {SCORE_LIMIT_MIN} / {SCORE_LIMIT_MAX}, one row per <Code>(session, partnership)</Code> via <Code>DISTINCT ON (se_seid, pa_paid)</Code></li>
+        <li>Flag bad data - <Code>flagBadData</Code> checks every session whose <Code>se_data_code</Code> is NULL and records a code: good, or the reason it is bad (<Code>DATA_CODE_REASONS</Code>); flagged sessions are shown but left out of the stats</li>
       </ol>
 
       <h4 className={H4}>Output</h4>

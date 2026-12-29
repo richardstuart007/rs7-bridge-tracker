@@ -6,7 +6,7 @@
 //    every cron route, at severity 'P' (persists on prod, unlike 'I') / 'E' for failures.
 //
 //    Parameters:
-//      route   — the route's lg_caller, e.g. 'build/scrape-akbc-day'
+//      route   — the route's lg_caller, e.g. 'build/stats-player'
 //      params  — query/derived params for the START line; undefined values are dropped
 //      summary — one-line result summary for the normal-END line
 //      err     — the caught error for the error-END line

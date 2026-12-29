@@ -11,7 +11,7 @@
 //      playerId — the player whose partners these are
 //
 //  2) NOTES
-//    Summary sessions are left out, as they are in ta1_player_stats / ta2_partner_stats, so the
+//    Summary and bad-data sessions are left out, as they are in ta1_player_stats / ta2_partner_stats, so the
 //    figures agree with the partnership page.
 //
 //  3) CHANGE HISTORY
@@ -22,6 +22,7 @@
 //                 Filters, graph and CSV export removed (Player History has them). Parameter
 //                 `partners` replaced by `results`
 //    2026-12-14 — "Last played" as "Sat 12 Dec 2026"; rows use row-cell
+//    2026-12-29 — sessions flagged as bad data left out
 //==============================================================================================
 
 import { useState, useMemo } from 'react'
@@ -32,12 +33,14 @@ import { saveBackNav } from 'rs7-shared/useBackNav'
 import { BACK_KEY, ROWS_PER_PAGE, SCORING_TYPES } from '@/src/lib/constants'
 import { TableEmptyRow } from '@/src/ui/shared/TableEmptyRow'
 import { formatSessionDate } from '@/src/lib/formatSessionDate'
+import { isCountedResult } from '@/src/lib/isCountedResult'
 import { ScoreTypeToggle, formatScoreValue, scoreTypeAvgLabel, mostPlayedScoreType } from '@/src/ui/shared/ScoreTypeSelects'
 
 type ResultRow = {
   date:               string
   score_type:         string
   is_summary:         boolean | null
+  se_data_code:       string | null
   percentage:         number | null
   vp:                 number | null
   ximp:               number | null
@@ -187,14 +190,14 @@ export default function PartnersTable({ results, playerId }: { results: ResultRo
 }
 
 //----------------------------------------------------------------------------------
-//  buildPartners — groups one scoring type's results (summaries excluded) by partner
+//  buildPartners — groups one scoring type's results (summaries and bad data excluded) by partner
 //  Params: results — the player's results; score_type — the scoring type to use
 //  Returns: one row per partner
 //----------------------------------------------------------------------------------
 function buildPartners(results: ResultRow[], score_type: string): PartnerRow[] {
   const byPartner = new Map<number, PartnerRow & { total: number }>()
   results
-    .filter(r => r.score_type === score_type && r.is_summary !== true)
+    .filter(r => r.score_type === score_type && isCountedResult(r))
     .forEach(r => {
       const value = Number(r.percentage ?? r.vp ?? r.ximp ?? 0)
       const entry = byPartner.get(r.partner_id) ?? {

@@ -23,6 +23,7 @@
 //                 nzbridge ↗" under the heading; ?plid= highlights that pair and opens its
 //                 page; rows no longer clickable, "Pair ›" link instead; date "Sat 12 Dec
 //                 2026"; rows use row-cell
+//    2026-12-29 — "Bad data" badge with its reason under the heading
 //==============================================================================================
 
 import { useState, useEffect } from 'react'
@@ -34,6 +35,7 @@ import { MyBackHomeNav } from 'rs7-shared/MyBackHomeNav'
 import { useBackNav, saveBackNav } from 'rs7-shared/useBackNav'
 import { formatScoreValue } from '@/src/ui/shared/ScoreTypeSelects'
 import { formatSessionDate } from '@/src/lib/formatSessionDate'
+import { BadDataBadge } from '@/src/ui/shared/BadDataBadge'
 import { BACK_KEY, ROWS_PER_PAGE } from '@/src/lib/constants'
 
 interface SessionRow {
@@ -45,6 +47,7 @@ interface SessionRow {
   se_run_id: number
   se_event_name: string
   se_tournament: string
+  se_data_code: string | null
   cl_club: string | null
 }
 
@@ -174,6 +177,7 @@ export default function SessionPageClient({ sessionId }: { sessionId: number }) 
           {showClub && <span>{session.cl_club}</span>}
           {showTournament && <span>Tournament type: {session.se_tournament}</span>}
           <span className={scoreTypeClass}>{session.se_score_type}</span>
+          <BadDataBadge se_data_code={session.se_data_code} showReason />
           <a href={nzbridgeUrl} target='_blank' rel='noopener noreferrer' className='text-blue-600 hover:underline'>View on nzbridge ↗</a>
         </div>
         {showRounds && (

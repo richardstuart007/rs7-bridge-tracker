@@ -1,6 +1,6 @@
 //==============================================================================================
 //  1) DESCRIPTION
-//    POST /api/build/akbc-missing — the AKBC bookmarklet's (row 1e) busy-day check: which of a
+//    POST /api/build/akbc-missing — the AKBC bookmarklet's busy-day check: which of a
 //    day's run_ids still need fetching, so a stored session costs no nzbridge request. The
 //    AKBC counterpart of /api/build/tracked-missing.
 //

@@ -20,7 +20,9 @@
 //    The file is "import format v1", which the app checks exactly: change the columns or the
 //    layout only together with the app, raising SNAPSHOT_EXPORT_VERSION.
 //      { texp_export: { exp_version, exp_exported_at, exp_results_to },
-//        <table>: { columns: [...], rows: [[...], ...] }, ... }
+//        <table>: { columns: [...], rows: [[...], ...] }, ...,
+//        data_codes: { columns: ['dc_code', 'dc_reason'], rows } }
+//    data_codes is DATA_CODE_REASONS from constants.ts, not a table; it is not in the row counts.
 //    A plain copy: nothing is filtered or calculated. Everything is read and built in memory
 //    first, so a failed read leaves the previous file as it was.
 //    Refuses to run unless NEXT_PUBLIC_APPENV_ISDEV is 'true': Vercel can't keep the file, and
@@ -30,6 +32,7 @@
 //
 //  3) CHANGE HISTORY
 //    2026-12-25 — new
+//    2026-12-29 — the file also has data_codes, the reason for each se_data_code
 //==============================================================================================
 
 import { mkdir, writeFile } from 'node:fs/promises'
@@ -37,7 +40,8 @@ import path from 'node:path'
 import { table_query } from 'rs7-shared/table_query'
 import { write_logging } from 'rs7-shared/write_logging'
 import {
-  SNAPSHOT_EXPORT_FOLDER, SNAPSHOT_EXPORT_FILENAME, SNAPSHOT_EXPORT_VERSION, SNAPSHOT_EXPORT_TABLES
+  SNAPSHOT_EXPORT_FOLDER, SNAPSHOT_EXPORT_FILENAME, SNAPSHOT_EXPORT_VERSION, SNAPSHOT_EXPORT_TABLES,
+  SNAPSHOT_EXPORT_DATA_CODES, DATA_CODE_REASONS
 } from '@/src/lib/constants'
 
 export type ExportSnapshotResult = {
@@ -91,9 +95,14 @@ async function writeSnapshot(): Promise<ExportSnapshotResult> {
     exp_exported_at: new Date().toISOString(),
     exp_results_to
   }
-  const json = JSON.stringify({ texp_export, ...tables })
+  const data_codes: SnapshotTable = { columns: ['dc_code', 'dc_reason'], rows: Object.entries(DATA_CODE_REASONS) }
+  const json = JSON.stringify({ texp_export, ...tables, [SNAPSHOT_EXPORT_DATA_CODES]: data_codes })
 
-  const folderAbs = path.join(process.cwd(), SNAPSHOT_EXPORT_FOLDER)
+  //
+  //  turbopackIgnore: without it the build can't tell which folder this is and packs the whole
+  //  project into the deployment. The export only runs locally, so nothing needs packing
+  //
+  const folderAbs = path.join(/*turbopackIgnore: true*/ process.cwd(), SNAPSHOT_EXPORT_FOLDER)
   const file_path = path.join(folderAbs, SNAPSHOT_EXPORT_FILENAME)
   await mkdir(folderAbs, { recursive: true })
   await writeFile(file_path, json, 'utf8')

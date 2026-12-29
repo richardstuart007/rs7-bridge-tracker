@@ -3,6 +3,7 @@
 import MySelect from 'rs7-shared/MySelect'
 import { MyButton } from 'rs7-shared/MyButton'
 import { StringMultiSelect } from '@/src/ui/shared/LookupSelects'
+import { isCountedResult } from '@/src/lib/isCountedResult'
 import { SCORING_TYPES, WIDTH_SCORING } from '@/src/lib/constants'
 
 const SELECT_OVERRIDE_CLASS = 'w-full rounded border border-gray-300 px-1 py-0.5 text-xs font-normal h-auto md:h-auto'
@@ -78,12 +79,12 @@ export function formatScoreValue(score_type: string, value: number | string | nu
 }
 
 //----------------------------------------------------------------------------------------------
-//  mostPlayedScoreType — the scoring type with the most results (summaries excluded), used as
+//  mostPlayedScoreType — the scoring type with the most results (summaries and bad data excluded), used as
 //  the starting choice for a player's partners or one partnership; the first of SCORING_TYPES
 //  on a tie or when there are none.
 //----------------------------------------------------------------------------------------------
-export function mostPlayedScoreType(results: { score_type: string; is_summary?: boolean | null }[]): (typeof SCORING_TYPES)[number] {
-  const counted = results.filter(r => r.is_summary !== true)
+export function mostPlayedScoreType(results: { score_type: string; is_summary?: boolean | null; se_data_code?: string | null }[]): (typeof SCORING_TYPES)[number] {
+  const counted = results.filter(isCountedResult)
   const counts = SCORING_TYPES.map(s => counted.filter(r => r.score_type === s).length)
   const mostPlayed = SCORING_TYPES[counts.indexOf(Math.max(...counts))]
   return mostPlayed
