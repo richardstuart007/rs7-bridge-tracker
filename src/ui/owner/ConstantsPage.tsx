@@ -15,6 +15,7 @@
 //                 and the functions that use them; CRON_SECRET row removed (crons are off)
 //    2026-12-15 — PLAYER_SUMMARY_OPEN_STORAGE_KEY added
 //    2026-12-25 — SNAPSHOT_EXPORT_* added (Snapshot Export tab)
+//    2026-12-30 — SNAPSHOT_EXPORT_DB_* added (its SQLite file)
 //==============================================================================================
 
 import ConstantsViewer, { ConstantSection } from '@/src/ui/owner/ConstantsViewer'
@@ -56,6 +57,8 @@ import {
   SNAPSHOT_EXPORT_FOLDER,
   SNAPSHOT_EXPORT_FILENAME,
   SNAPSHOT_EXPORT_VERSION,
+  SNAPSHOT_EXPORT_DB_FILENAME,
+  SNAPSHOT_EXPORT_DB_VERSION,
   SNAPSHOT_EXPORT_TABLES,
   EARLIEST_DATA_DATE,
   CHART_TOP_N_PRESELECTED,
@@ -131,7 +134,7 @@ const CONSTANTS_SECTIONS: ConstantSection[] = [
       { name: 'SCORE_LIMIT_MAX', value: SCORE_LIMIT_MAX, description: 'The highest score of any type that Build Results stores — same treatment as SCORE_LIMIT_MIN. Not above 999.99.', consumers: ['buildSteps.ts: buildResultsFromStaging', 'flagBadData.ts: flagBadData'] },
       { name: 'DATA_CODE_GOOD', value: DATA_CODE_GOOD, description: 'The se_data_code of a session whose scores are good.', consumers: ['flagBadData.ts: flagBadData'] },
       { name: 'BAD_DATA_CODES', value: Object.values(BAD_DATA_CODES).join(' | '), description: 'The se_data_code values of a session flagged as bad data. F and H are only set by hand.', consumers: ['flagBadData.ts: flagBadData'] },
-      { name: 'DATA_CODE_REASONS', value: Object.entries(DATA_CODE_REASONS).map(([code, reason]) => `${code}: ${reason}`).join(' | '), description: 'What each data code means — shown beside the "Bad data" badge and written to the snapshot export.', consumers: ['isCountedResult.ts: badDataReason', 'exportSnapshot.ts: writeSnapshot'] },
+      { name: 'DATA_CODE_REASONS', value: Object.entries(DATA_CODE_REASONS).map(([code, reason]) => `${code}: ${reason}`).join(' | '), description: 'What each data code means — shown beside the "Bad data" badge and written to the snapshot export.', consumers: ['isCountedResult.ts: badDataReason', 'exportSnapshot.ts: writeSnapshot', 'writeSnapshotDb.ts: writeSnapshotDb'] },
       { name: 'COUNTED_SESSION_SQL', value: COUNTED_SESSION_SQL, description: 'SQL condition for the sessions that count in the stats: not a summary and not flagged as bad data.', consumers: ['statsCompute.ts: computePlayerGroupStats', 'statsCompute.ts: computePartnerGroupStats', 'players.ts: getRecentForm'] }
     ]
   },
@@ -158,10 +161,12 @@ const CONSTANTS_SECTIONS: ConstantSection[] = [
   {
     heading: 'Snapshot Export',
     entries: [
-      { name: 'SNAPSHOT_EXPORT_FOLDER', value: SNAPSHOT_EXPORT_FOLDER, description: 'Snapshot Export tab: the folder in this project the file is written to. Not in git.', consumers: ['exportSnapshot.ts: exportSnapshot', 'SnapshotExport.tsx: SnapshotExport'] },
-      { name: 'SNAPSHOT_EXPORT_FILENAME', value: SNAPSHOT_EXPORT_FILENAME, description: 'Snapshot Export tab: the name of the file the mobile app imports.', consumers: ['exportSnapshot.ts: exportSnapshot', 'SnapshotExport.tsx: SnapshotExport'] },
-      { name: 'SNAPSHOT_EXPORT_VERSION', value: SNAPSHOT_EXPORT_VERSION, description: 'Snapshot Export tab: the import format version written as exp_version. Change it only together with the mobile app.', consumers: ['exportSnapshot.ts: exportSnapshot'] },
-      { name: 'SNAPSHOT_EXPORT_TABLES', value: SNAPSHOT_EXPORT_TABLES, description: 'Snapshot Export tab: the tables and columns in the file. Change them only together with the mobile app.', consumers: ['exportSnapshot.ts: exportSnapshot'] }
+      { name: 'SNAPSHOT_EXPORT_FOLDER', value: SNAPSHOT_EXPORT_FOLDER, description: 'Snapshot Export tab: the folder in this project the files are written to. Not in git.', consumers: ['exportSnapshot.ts: exportSnapshot', 'SnapshotExport.tsx: SnapshotExport'] },
+      { name: 'SNAPSHOT_EXPORT_FILENAME', value: SNAPSHOT_EXPORT_FILENAME, description: 'Snapshot Export tab: the name of the JSON file the released mobile app imports. Temporary, until the app reads the .db file.', consumers: ['exportSnapshot.ts: exportSnapshot', 'SnapshotExport.tsx: SnapshotExport'] },
+      { name: 'SNAPSHOT_EXPORT_VERSION', value: SNAPSHOT_EXPORT_VERSION, description: 'Snapshot Export tab: the import format version written as exp_version in the JSON file. Change it only together with the mobile app.', consumers: ['exportSnapshot.ts: exportSnapshot'] },
+      { name: 'SNAPSHOT_EXPORT_DB_FILENAME', value: SNAPSHOT_EXPORT_DB_FILENAME, description: 'Snapshot Export tab: the name of the SQLite file the mobile app will open as it is.', consumers: ['exportSnapshot.ts: exportSnapshot', 'SnapshotExport.tsx: SnapshotExport'] },
+      { name: 'SNAPSHOT_EXPORT_DB_VERSION', value: SNAPSHOT_EXPORT_DB_VERSION, description: 'Snapshot Export tab: the format version written as exp_version in the SQLite file. Change it only together with the mobile app.', consumers: ['writeSnapshotDb.ts: writeSnapshotDb'] },
+      { name: 'SNAPSHOT_EXPORT_TABLES', value: SNAPSHOT_EXPORT_TABLES, description: 'Snapshot Export tab: the tables and columns in both files, and the SQLite file\'s column types, primary keys and indexes. Change them only together with the mobile app.', consumers: ['exportSnapshot.ts: exportSnapshot', 'writeSnapshotDb.ts: writeSnapshotDb'] }
     ]
   },
   {
@@ -246,8 +251,9 @@ const FUNCTION_DESCRIPTIONS: Record<string, string> = {
   'players.ts: searchPlayers': 'Searches tracked players (with an NZ Bridge number) by name.',
   'players.ts: searchAllPlayers': 'Searches all players by name, including untracked ones.',
   'pipelineHistory.ts: getPipelineRunsPaged': 'Returns one page of every logged pipeline job, newest first.',
-  'exportSnapshot.ts: exportSnapshot': 'Writes every row of the exported tables to one JSON file for the mobile app; runs locally only.',
-  'SnapshotExport.tsx: SnapshotExport': 'Owner Snapshot Export tab — writes the mobile app\'s data file and shows what was written.',
+  'exportSnapshot.ts: exportSnapshot': 'Writes every row of the exported tables to a SQLite file and a JSON file for the mobile app; runs locally only.',
+  'writeSnapshotDb.ts: writeSnapshotDb': 'Writes the exported rows to a new SQLite file, with its primary keys and indexes.',
+  'SnapshotExport.tsx: SnapshotExport': 'Owner Snapshot Export tab — writes the mobile app\'s data files and shows what was written.',
   'HomePageClient.tsx: HomePageClient': 'Home page — Home / Players / Sessions / Rankings tabs.',
   'AppHeader.tsx: AppHeader': 'Header on the player and session pages: app name, Results up to, Find a player, Home link.',
   'player/[id]/page.tsx: generateMetadata': 'Browser tab title for a player page: APP_TITLE and the player name (and partner, on a partnership page).',

@@ -243,30 +243,83 @@ export const PLAYER_SEARCH_LIMIT = 20
 export const PLAYER_SEARCH_ALL_LIMIT = 30
 
 //
-//  /owner Snapshot Export tab (exportSnapshot.ts) — the file rs7-bridge-tracker-native
-//  imports. The folder is inside the project and not in git. The version, tables and columns are
-//  that app's "import format v1": it needs every column it reads and ignores extra tables and columns, so
-//  remove or rename one only together with the app.
-//  '::float8' makes the driver return a number instead of a string, '::text' keeps a date from
-//  shifting with the time zone; the exported column name is the part before '::'.
-//  SNAPSHOT_EXPORT_DATA_CODES names the file's list of DATA_CODE_REASONS, which is not a table.
-//  Left out on purpose: pl_tracked, a1_a1id, a2_a2id
+//  /owner Snapshot Export tab (exportSnapshot.ts) — the files rs7-bridge-tracker-native
+//  imports. The folder is inside the project and not in git. The same tables and columns go to two
+//  files:
+//    SNAPSHOT_EXPORT_FILENAME    — JSON, SNAPSHOT_EXPORT_VERSION. Temporary: the released app reads
+//                                  it, and it goes once the app reads the .db
+//    SNAPSHOT_EXPORT_DB_FILENAME — SQLite, SNAPSHOT_EXPORT_DB_VERSION, opened by the app as it is
+//  The app needs every column it reads and ignores extra tables and columns, so remove or rename one
+//  only together with the app.
+//  SNAPSHOT_EXPORT_DATA_CODES names the JSON's list of DATA_CODE_REASONS, which is not a table.
 //
 export const SNAPSHOT_EXPORT_FOLDER = 'exported_data'
 export const SNAPSHOT_EXPORT_FILENAME = 'rs7-bridge-tracker-snapshot.json'
 export const SNAPSHOT_EXPORT_VERSION = 1
 export const SNAPSHOT_EXPORT_DATA_CODES = 'data_codes'
-export const SNAPSHOT_EXPORT_TABLES: { table: string; columns: string[] }[] = [
-  { table: 'tpl_players', columns: ['pl_plid', 'pl_name', 'pl_player_nzb', 'pl_rank', 'pl_grade', 'pl_rating::float8', 'pl_a_points::float8', 'pl_b_points::float8', 'pl_c_points::float8', 'pl_club_nzb'] },
-  { table: 'tse_sessions', columns: ['se_seid', 'se_date::text', 'se_day_of_week', 'se_score_type', 'se_run_id', 'se_event_name', 'se_tournament', 'se_event_type', 'se_is_summary', 'se_club_nzb', 'se_data_code'] },
-  { table: 'tre_results', columns: ['re_reid', 're_seid', 're_paid', 're_score_value::float8'] },
-  { table: 'tpa_partners', columns: ['pa_paid', 'pa_plid1', 'pa_plid2'] },
-  { table: 'ta1_player_stats', columns: ['a1_plid', 'a1_group', 'a1_period', 'a1_score_type', 'a1_sessions', 'a1_score_avg::float8', 'a1_score_stddev::float8', 'a1_avg_rank', 'a1_group_total', 'a1_pct_rank::float8'] },
-  { table: 'ta2_partner_stats', columns: ['a2_paid', 'a2_group', 'a2_period', 'a2_score_type', 'a2_sessions', 'a2_score_avg::float8', 'a2_score_stddev::float8', 'a2_avg_rank', 'a2_group_total'] },
-  { table: 'tcl_clubs', columns: ['cl_club_nzb', 'cl_club'] },
-  { table: 'tgr_grades', columns: ['gr_grid', 'gr_grade'] },
-  { table: 'trk_ranks', columns: ['rk_rkid', 'rk_rank'] },
-  { table: 'tet_event_types', columns: ['et_etid', 'et_event_type'] }
+export const SNAPSHOT_EXPORT_DB_FILENAME = 'rs7-bridge-tracker-snapshot.db'
+export const SNAPSHOT_EXPORT_DB_VERSION = 2
+
+//
+//  The exported tables. In columns, '::float8' makes the driver return a number instead of a string
+//  and '::text' keeps a date from shifting with the time zone; the exported column name is the part
+//  before '::'.
+//  The rest only shapes the .db file: textColumns are TEXT, '::float8' columns are REAL and all others
+//  INTEGER (true/false as 1/0); primaryKey is the INTEGER PRIMARY KEY; each of indexColumns gets its
+//  own index.
+//  Left out on purpose: pl_tracked, a1_a1id, a2_a2id
+//
+export type SnapshotExportTable = {
+  table: string
+  columns: string[]
+  textColumns: string[]
+  primaryKey?: string
+  indexColumns?: string[]
+}
+export const SNAPSHOT_EXPORT_TABLES: SnapshotExportTable[] = [
+  {
+    table: 'tpl_players',
+    columns: ['pl_plid', 'pl_name', 'pl_player_nzb', 'pl_rank', 'pl_grade', 'pl_rating::float8', 'pl_a_points::float8', 'pl_b_points::float8', 'pl_c_points::float8', 'pl_club_nzb'],
+    textColumns: ['pl_name', 'pl_rank', 'pl_grade'],
+    primaryKey: 'pl_plid'
+  },
+  {
+    table: 'tse_sessions',
+    columns: ['se_seid', 'se_date::text', 'se_day_of_week', 'se_score_type', 'se_run_id', 'se_event_name', 'se_tournament', 'se_event_type', 'se_is_summary', 'se_club_nzb', 'se_data_code'],
+    textColumns: ['se_date', 'se_day_of_week', 'se_score_type', 'se_event_name', 'se_tournament', 'se_event_type', 'se_data_code'],
+    primaryKey: 'se_seid',
+    indexColumns: ['se_date']
+  },
+  {
+    table: 'tre_results',
+    columns: ['re_reid', 're_seid', 're_paid', 're_score_value::float8'],
+    textColumns: [],
+    primaryKey: 're_reid',
+    indexColumns: ['re_seid', 're_paid']
+  },
+  {
+    table: 'tpa_partners',
+    columns: ['pa_paid', 'pa_plid1', 'pa_plid2'],
+    textColumns: [],
+    primaryKey: 'pa_paid',
+    indexColumns: ['pa_plid1', 'pa_plid2']
+  },
+  {
+    table: 'ta1_player_stats',
+    columns: ['a1_plid', 'a1_group', 'a1_period', 'a1_score_type', 'a1_sessions', 'a1_score_avg::float8', 'a1_score_stddev::float8', 'a1_avg_rank', 'a1_group_total', 'a1_pct_rank::float8'],
+    textColumns: ['a1_group', 'a1_period', 'a1_score_type'],
+    indexColumns: ['a1_plid']
+  },
+  {
+    table: 'ta2_partner_stats',
+    columns: ['a2_paid', 'a2_group', 'a2_period', 'a2_score_type', 'a2_sessions', 'a2_score_avg::float8', 'a2_score_stddev::float8', 'a2_avg_rank', 'a2_group_total'],
+    textColumns: ['a2_group', 'a2_period', 'a2_score_type'],
+    indexColumns: ['a2_paid']
+  },
+  { table: 'tcl_clubs', columns: ['cl_club_nzb', 'cl_club'], textColumns: ['cl_club'], primaryKey: 'cl_club_nzb' },
+  { table: 'tgr_grades', columns: ['gr_grid', 'gr_grade'], textColumns: ['gr_grade'], primaryKey: 'gr_grid' },
+  { table: 'trk_ranks', columns: ['rk_rkid', 'rk_rank'], textColumns: ['rk_rank'], primaryKey: 'rk_rkid' },
+  { table: 'tet_event_types', columns: ['et_etid', 'et_event_type'], textColumns: ['et_event_type'], primaryKey: 'et_etid' }
 ]
 
 //
