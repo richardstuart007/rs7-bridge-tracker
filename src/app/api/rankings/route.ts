@@ -24,12 +24,14 @@
 //                 players rows carry pl_club_nzb + cl_club, partnership rows pl_player_nzb1/2
 //    2026-12-14 — ?period= (all time / last 12 months) reads a1_period / a2_period; the
 //                 playersTopN / partnersTopN params are removed (paging only)
+//    2027-01-01 — ?name= / ?name1= / ?name2= ignore apostrophes, as names are stored without them
 //==============================================================================================
 
 import { NextRequest, NextResponse } from 'next/server'
 import { table_query } from 'rs7-shared/table_query'
 import { write_logging } from 'rs7-shared/write_logging'
 import { SCORING_TYPES, ROWS_PER_PAGE, STATS_PERIOD_ALL, STATS_PERIOD_RECENT } from '@/src/lib/constants'
+import { playerNameSearch } from '@/src/lib/playerName'
 
 export async function GET(request: NextRequest) {
   const { searchParams } = request.nextUrl
@@ -41,14 +43,14 @@ export async function GET(request: NextRequest) {
   const periodParam = searchParams.get('period') ?? STATS_PERIOD_ALL
   const period = periodParam === STATS_PERIOD_RECENT ? STATS_PERIOD_RECENT : STATS_PERIOD_ALL
 
-  const name = searchParams.get('name')?.trim() ?? ''
+  const name = playerNameSearch(searchParams.get('name') ?? '')
   const player_nzb = searchParams.get('player_nzb')?.trim() ?? ''
   const grades  = searchParams.get('grades')?.split(',').filter(Boolean) ?? []
   const club_nzb = (searchParams.get('club_nzb')?.split(',') ?? []).map(Number).filter(Number.isInteger)
   const tracked = searchParams.get('tracked') === 'true'
 
-  const name1 = searchParams.get('name1')?.trim() ?? ''
-  const name2 = searchParams.get('name2')?.trim() ?? ''
+  const name1 = playerNameSearch(searchParams.get('name1') ?? '')
+  const name2 = playerNameSearch(searchParams.get('name2') ?? '')
   const player_nzb1 = searchParams.get('player_nzb1')?.trim() ?? ''
   const player_nzb2 = searchParams.get('player_nzb2')?.trim() ?? ''
   const paid            = searchParams.get('paid')?.trim() ?? ''

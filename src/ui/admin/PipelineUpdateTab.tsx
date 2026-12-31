@@ -79,7 +79,7 @@ export default function PipelineUpdateTab({
   //----------------------------------------------------------------------------------------------
   async function loadFigures() {
     try {
-      const [maxDates, days, checks, run_id] = await Promise.all([getPipelineMaxDates(), getAkbcDays(), getTrackedChecks(), resolvePipRunId(START_STEP, false)])
+      const [maxDates, days, checks, run_id] = await Promise.all([getPipelineMaxDates(), getAkbcDays(), getTrackedChecks(), resolvePipRunId(false)])
       const runs = await getPipelineRunStatus(run_id)
       const startRow = runs.find(r => r.pip_step === START_STEP)
       const startTime = startRow ? new Date(startRow.pip_created).getTime() : 0

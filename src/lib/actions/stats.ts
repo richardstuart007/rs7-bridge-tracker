@@ -52,7 +52,7 @@ const GROUP_SUB_STEP: Record<string, string> = { A: 'a', B: 'b', C: 'c', all: 'd
 //  logged sub-step per group under pipeline step 4
 //----------------------------------------------------------------------------------
 export async function rebuildPlayerStats(forceNewRun = false): Promise<RebuildPlayerStatsResult> {
-  const run_id = await resolvePipRunId(4, forceNewRun)
+  const run_id = await resolvePipRunId(forceNewRun)
   const groups: Record<string, number> = {}
 
   let player_rows = 0
@@ -76,7 +76,7 @@ export async function rebuildPlayerStats(forceNewRun = false): Promise<RebuildPl
 //  logged sub-step per group under pipeline step 5
 //----------------------------------------------------------------------------------
 export async function rebuildPartnerStats(forceNewRun = false): Promise<RebuildPartnerStatsResult> {
-  const run_id = await resolvePipRunId(5, forceNewRun)
+  const run_id = await resolvePipRunId(forceNewRun)
   const groups: Record<string, number> = {}
 
   let partner_rows = 0

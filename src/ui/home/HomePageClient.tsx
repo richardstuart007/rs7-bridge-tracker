@@ -52,7 +52,6 @@ import MyPaginationFooter from 'rs7-shared/MyPaginationFooter'
 import { MyHelpField } from 'rs7-shared/MyHelpField'
 import { MyButton } from 'rs7-shared/MyButton'
 import { MyToggle } from 'rs7-shared/MyToggle'
-import { MyInput } from 'rs7-shared/MyInput'
 import { AppTab } from '@/src/ui/shared/AppTab'
 import { ResultsUpTo } from '@/src/ui/shared/AppHeader'
 import { formatSessionDate } from '@/src/lib/formatSessionDate'
@@ -75,8 +74,6 @@ interface PlayerRow {
 }
 
 const TOURNAMENT_TYPES = ['A', 'B', 'C']
-const INPUT_CLS  = 'w-full rounded border border-gray-300 px-1.5 py-0.5 text-xs font-normal'
-const NUM_CLS    = 'w-full rounded border border-gray-300 px-1 py-0.5 text-xs font-normal'
 
 const SESSION_KEY = `${SESSION_STORAGE_PREFIX}home_state`
 const IS_DEV = process.env.NEXT_PUBLIC_APPENV_ISDEV === 'true'
@@ -331,7 +328,7 @@ export default function HomePageClient() {
           <div className='flex items-center justify-between mb-3'>
             <h2 className='text-base font-semibold text-gray-800'>
               Players
-              <span className='ml-2 text-xs font-normal text-gray-400'>{playersTotalCount} found</span>
+              <span className='ml-2 text-xs font-normal text-gray-400'>{loadingPlayers ? 'Loading…' : `${playersTotalCount} found`}</span>
             </h2>
             {hasPlayerFilter && (
               <MyButton onClick={clearPlayerFilters} overrideClass='text-xs text-blue-600 hover:underline bg-transparent hover:bg-transparent h-auto md:h-auto px-0'>Clear filters</MyButton>

@@ -8,6 +8,7 @@ import { write_logging } from 'rs7-shared/write_logging'
 import { extractRunIds, parseDate } from '@/src/lib/scrapeUtils'
 import { logPipelineStep, nextPipBatch, resolvePipRunId } from '@/src/lib/actions/pipelineLog'
 import { cleanClubLabel, parseClubOptions } from '@/src/lib/scrape/parseHtml'
+import { standardPlayerName, playerNameKeySql } from '@/src/lib/playerName'
 import { refreshClubsFromPage, getClubNzbByLabel, matchClubNzb } from '@/src/lib/clubs'
 
 //
@@ -157,17 +158,25 @@ function parsePage(html: string): Map<number, ParsedRow[]> {
 }
 
 //----------------------------------------------------------------------------------
-//  getOrCreatePlayer — returns the pl_plid for a whitespace-normalised name,
+//  getOrCreatePlayer — returns the pl_plid for a name, put in the stored style first,
 //  inserting a tpl_players row (pl_player_nzb 0) when none exists; `created` says whether
-//  a new row was made. Reselects after an ON CONFLICT no-op insert
+//  a new row was made. Reselects after an ON CONFLICT no-op insert. Names are
+//  compared by their letters only (playerNameKeySql); if several match, the one with an NZ
+//  number wins, then the lowest pl_plid
+//  Params: rawName — the name as shown on the page
+//  Returns: { plid, created }
 //----------------------------------------------------------------------------------
 async function getOrCreatePlayer(rawName: string): Promise<{ plid: number; created: boolean }> {
-  const name = rawName.replace(/\s+/g, ' ').trim()
+  const name = standardPlayerName(rawName)
   const existingResult = await table_query({
     caller: 'pipelineScrape/lookup',
     table: 'tpl_players',
-    query:  `SELECT pl_plid FROM tpl_players WHERE LOWER(pl_name) = LOWER($1)`,
-    params: [name]
+    query:  `SELECT pl_plid FROM tpl_players
+             WHERE ${playerNameKeySql('pl_name')} = ${playerNameKeySql('$1')}
+             ORDER BY (pl_player_nzb > 0) DESC, pl_plid
+             LIMIT 1`,
+    params: [name],
+    skipCache: true
   })
   if (!existingResult.ok) throw new Error('pipelineScrape/getOrCreatePlayer/lookup: ' + existingResult.error)
   const existing = existingResult.data as { pl_plid: number }[]
@@ -472,7 +481,7 @@ export async function getAkbcDays(): Promise<AkbcDay[]> {
 //    day — YYYY-MM-DD
 //----------------------------------------------------------------------------------
 export async function logAkbcDaySearched(day: string): Promise<void> {
-  const run_id = await resolvePipRunId(1, false)
+  const run_id = await resolvePipRunId(false)
   const batch = await nextPipBatch(run_id, 1)
   await logPipelineStep({
     run_id, step: 1, batch, step_name: `Import AKBC ${day}–${day}`,
@@ -622,7 +631,7 @@ export async function checkTrackedPlayerPage(plid: number, html: string, batch: 
   const players = await getTrackedPlayers()
   const player = players.find(p => p.pl_plid === plid)
   if (!player) throw new Error(`checkTrackedPlayerPage: plid ${plid} is not a tracked player`)
-  const run_id = await resolvePipRunId(2, false)
+  const run_id = await resolvePipRunId(false)
   const { on_page, missing } = await findMissingTrackedRunIds(html)
   await trace('checkTrackedPlayerPage', `${player.pl_name} — ${on_page} run_ids on page, ${missing.length} missing`)
   await logPipelineStep({

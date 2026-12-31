@@ -16,7 +16,7 @@ async function run(): Promise<NextResponse> {
   try {
     const { pairs } = await buildAllPartnerStats()
     await logPipelineStep({
-      run_id: await resolvePipRunId(3, false), step: 3, step_name: 'Build Partners',
+      run_id: await resolvePipRunId(false), step: 3, step_name: 'Build Partners',
       output_table: 'tpa_partners', output_recs: pairs,
       duration_ms: Date.now() - t0
     })

@@ -92,11 +92,6 @@ export const TOURNAMENT_GROUP_SQL_EXPR =
 export const AKBC_CLUB_NZB = 106
 
 //
-//  Request timeout for a single scrape HTML fetch before aborting. Used by fetchHtml.ts
-//
-export const FETCH_TIMEOUT_MS = 15_000
-
-//
 //  Hard per-invocation ceiling (Vercel `export const maxDuration`, seconds) for the long-running
 //  pipeline routes — stats-player, stats-partner. 300 is Vercel Pro's max
 //  on the default runtime without Fluid Compute. Deploy-time only, not runtime-overrideable.
@@ -237,9 +232,8 @@ export const COUNTED_SESSION_SQL = `se_is_summary IS NOT TRUE AND COALESCE(se_da
 export const UNKNOWN_SCORE_TYPE = 'UNK'
 
 //
-//  Row caps for the two player-search server actions (players.ts)
+//  Row cap for the player-search server action (players.ts)
 //
-export const PLAYER_SEARCH_LIMIT = 20
 export const PLAYER_SEARCH_ALL_LIMIT = 30
 
 //

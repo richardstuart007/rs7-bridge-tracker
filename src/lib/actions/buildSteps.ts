@@ -28,7 +28,7 @@ export type BuildResultsResult  = { inserted: number }
 export async function buildSessionsFromStaging(forceNewRun = false, fromDate?: string, toDate?: string, group: 'akbc' | 'tracked' = 'akbc', skipLog = false): Promise<BuildSessionsResult> {
   const t0 = Date.now()
   const step = group === 'akbc' ? 1 : 2
-  const run_id = await resolvePipRunId(step, forceNewRun)
+  const run_id = await resolvePipRunId(forceNewRun)
 
   const { dateFilter, dateParams } = dateRangeFilter('s1_date', fromDate, toDate)
 
@@ -141,7 +141,7 @@ export async function buildSessionsFromStaging(forceNewRun = false, fromDate?: s
 export async function buildResultsFromStaging(forceNewRun = false, fromDate?: string, toDate?: string, group: 'akbc' | 'tracked' = 'akbc', skipLog = false): Promise<BuildResultsResult> {
   const t0 = Date.now()
   const step = group === 'akbc' ? 1 : 2
-  const run_id = await resolvePipRunId(step, forceNewRun)
+  const run_id = await resolvePipRunId(forceNewRun)
 
   const { dateFilter, dateParams } = dateRangeFilter('se_date', fromDate, toDate)
 

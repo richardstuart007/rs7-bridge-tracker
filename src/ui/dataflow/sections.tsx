@@ -156,6 +156,27 @@ function TseSessionsSection() {
       <h4 className={H4}>Input</h4>
       <p className={P}><Code>ts1_sessions</Code></p>
 
+      <SessionsBuildDetails />
+      <p className={P}>
+        Session listings — <Code>getSessionsByYear</Code>/<Code>getSessionById</Code> etc. (<Code>sessions.ts</Code>).
+      </p>
+
+      <h4 className={H4}>Rules/gotchas</h4>
+      <ul className={UL}>
+        <li>One function, <Code>buildSessionsFromStaging</Code>, handles both the AKBC and Tracked Players batches — a <Code>group</Code> param picks which pipeline step (1 or 2) each run logs under.</li>
+      </ul>
+    </div>
+  )
+}
+
+//----------------------------------------------------------------------------------------------
+//  SessionsBuildDetails — how tse_sessions is built and who reads it: the Processing, Output and
+//  Consumers text shared by TseSessionsSection and BuildSessionsSection. Ends at the pages heading;
+//  each section writes its own line under it
+//----------------------------------------------------------------------------------------------
+function SessionsBuildDetails() {
+  return (
+    <>
       <h4 className={H4}>Processing</h4>
       <h5 className={H5}>Summary</h5>
       <p className={P}>
@@ -181,15 +202,7 @@ function TseSessionsSection() {
       <h5 className={H5}>Update Stats</h5>
       <p className={P}>Joined for the <Code>se_is_summary</Code> / <Code>se_data_code</Code> filter and tournament-group derivation (<Code>se_tournament</Code>).</p>
       <h5 className={H5}>Home / Session detail / Rankings pages</h5>
-      <p className={P}>
-        Session listings — <Code>getRecentSessions</Code>/<Code>getSessionsByYear</Code>/<Code>getSessionById</Code> etc. (<Code>sessions.ts</Code>).
-      </p>
-
-      <h4 className={H4}>Rules/gotchas</h4>
-      <ul className={UL}>
-        <li>One function, <Code>buildSessionsFromStaging</Code>, handles both the AKBC and Tracked Players batches — a <Code>group</Code> param picks which pipeline step (1 or 2) each run logs under.</li>
-      </ul>
-    </div>
+    </>
   )
 }
 
@@ -274,11 +287,11 @@ function TpaPartnersSection() {
       <h5 className={H5}>Update Stats</h5>
       <p className={P}>Joined to <Code>tre_results</Code> for player-stats aggregation, and directly for partner-stats aggregation.</p>
       <h5 className={H5}>Player / partnership detail pages</h5>
-      <p className={P}><Code>getPartnerStats</Code>/<Code>getOrCreatePartnerRow</Code> (<Code>players.ts</Code>).</p>
+      <p className={P}><Code>getPartnerStats</Code> (<Code>players.ts</Code>).</p>
 
       <h4 className={H4}>Rules/gotchas</h4>
       <ul className={UL}>
-        <li><Code>pa_plid1</Code>/<Code>pa_plid2</Code> ordering differs by write path — alphabetical name order via <Code>getOrCreatePartnerRow</Code>, min/max plid order via the scrape-time direct upsert — but the <Code>(pa_plid1, pa_plid2)</Code> unique constraint means only one row ever exists per unordered pair either way.</li>
+        <li><Code>pa_plid1</Code>/<Code>pa_plid2</Code> ordering can differ — the scrape-time direct upsert uses min/max plid order, older rows may be in alphabetical name order — but the <Code>(pa_plid1, pa_plid2)</Code> unique constraint means only one row ever exists per unordered pair either way.</li>
       </ul>
     </div>
   )
@@ -457,31 +470,7 @@ function BuildSessionsSection() {
       <h4 className={H4}>Input</h4>
       <p className={P}><Code>ts1_sessions</Code> — rows with a non-null date, not yet in <Code>tse_sessions</Code>.</p>
 
-      <h4 className={H4}>Processing</h4>
-      <h5 className={H5}>Summary</h5>
-      <p className={P}>
-        Inserts one row per <Code>ts1_sessions</Code> row not already present, deriving day-of-week
-        from the date and MP/VP scoring from the score type; copies the club number{' '}
-        <Code>s1_club_nzb</Code> into <Code>se_club_nzb</Code> (set at scrape time from the page&apos;s club
-        dropdown — <Code>AKBC_CLUB_NZB</Code> for AKBC searches, <Code>NO_CLUB_NZB</Code> when the label
-        matches no <Code>tcl_clubs</Code> name), then fixes up any existing <Code>NO_CLUB_NZB</Code> session
-        whose club a later import now knows.
-      </p>
-      <h5 className={H5}>Details</h5>
-      <ol className={OL}>
-        <li>Optional date-range filter, matching the preceding Scrape step&apos;s from/to range - an explicit safeguard, not just relying on staging-truncate timing</li>
-        <li>Insert - skip rows already present (<Code>ON CONFLICT (se_run_id) DO NOTHING</Code>)</li>
-      </ol>
-
-      <h4 className={H4}>Output</h4>
-      <p className={P}><Code>tse_sessions</Code> itself.</p>
-
-      <h4 className={H4}>Consumers</h4>
-      <h5 className={H5}>Build Results</h5>
-      <p className={P}>Joined for date/scoring context (<Code>se_score_type</Code>, <Code>se_date</Code>).</p>
-      <h5 className={H5}>Update Stats</h5>
-      <p className={P}>Joined for the <Code>se_is_summary</Code> / <Code>se_data_code</Code> filter and tournament-group derivation (<Code>se_tournament</Code>).</p>
-      <h5 className={H5}>Home / Session detail / Rankings pages</h5>
+      <SessionsBuildDetails />
       <p className={P}>Session listings.</p>
 
       <h4 className={H4}>Rules/gotchas</h4>

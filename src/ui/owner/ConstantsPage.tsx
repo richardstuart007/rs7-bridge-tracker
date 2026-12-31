@@ -29,7 +29,6 @@ import {
   TOURNAMENT_DEFAULT_GROUP,
   TOURNAMENT_GROUP_SQL_EXPR,
   AKBC_CLUB_NZB,
-  FETCH_TIMEOUT_MS,
   SCRAPE_MAX_DURATION_SECONDS,
   SCRAPE_FALLBACK_LOOKBACK_DAYS,
   NZB_ORIGIN,
@@ -52,7 +51,6 @@ import {
   BAD_DATA_CODES,
   DATA_CODE_REASONS,
   COUNTED_SESSION_SQL,
-  PLAYER_SEARCH_LIMIT,
   PLAYER_SEARCH_ALL_LIMIT,
   SNAPSHOT_EXPORT_FOLDER,
   SNAPSHOT_EXPORT_FILENAME,
@@ -107,7 +105,6 @@ const CONSTANTS_SECTIONS: ConstantSection[] = [
     heading: 'Scrape / Club',
     entries: [
       { name: 'AKBC_CLUB_NZB', value: AKBC_CLUB_NZB, description: 'nzbridge club number (club_nzb) for AKBC — stored as s1_club_nzb / se_club_nzb for AKBC search sessions, and is the club the AKBC bookmark searches.', consumers: ['pipelineScrape.ts: importAkbcPage'] },
-      { name: 'FETCH_TIMEOUT_MS', value: FETCH_TIMEOUT_MS, description: "Abort timeout for a single scrape HTML fetch.", consumers: ['fetchHtml.ts: fetchWithTimeout'] },
       { name: 'SCRAPE_MAX_DURATION_SECONDS', value: SCRAPE_MAX_DURATION_SECONDS, description: 'Canonical value for the hard Vercel `export const maxDuration` on the long-running pipeline routes (stats-player, stats-partner). Next.js route config must be a literal, so each route writes `= 300` directly and keeps it in sync with this — no code imports it.', consumers: [] },
       { name: 'SCRAPE_FALLBACK_LOOKBACK_DAYS', value: SCRAPE_FALLBACK_LOOKBACK_DAYS, description: "Days back the AKBC bookmark starts when no session has ever been built yet.", consumers: ['pipelineScrape.ts: getNextScrapeDay'] },
       { name: 'NZB_ORIGIN', value: NZB_ORIGIN, description: 'nzbridge.co.nz origin — base of every scrape URL, and the only origin allowed (CORS) to call the AKBC bookmarklet routes.', consumers: ['nzbCors.ts: nzbCorsHeaders', 'akbcBookmarklet.ts: buildAkbcBookmarklet'] },
@@ -116,7 +113,7 @@ const CONSTANTS_SECTIONS: ConstantSection[] = [
       { name: 'AKBC_BOOKMARKLET_MAX_DAYS', value: AKBC_BOOKMARKLET_MAX_DAYS, description: 'AKBC bookmarklet: most days imported per click.', consumers: ['akbcBookmarklet.ts: buildAkbcScript'] },
       { name: 'TRACKED_BOOKMARKLET_MAX_SESSIONS', value: TRACKED_BOOKMARKLET_MAX_SESSIONS, description: 'Tracked bookmarklet: most session pages fetched per click; the next click carries on.', consumers: ['akbcBookmarklet.ts: buildTrackedScript'] },
       { name: 'NO_CLUB_NZB', value: NO_CLUB_NZB, description: 'tcl_clubs number for "No club" — stored in pl_club_nzb / s1_club_nzb / se_club_nzb when a club label matches no tcl_clubs name. Not an nzbridge number; never overwritten by the tcl_clubs refresh.', consumers: ['clubs.ts: matchClubNzb', 'clubs.ts: refreshClubsFromPage', 'buildSteps.ts: buildSessionsFromStaging'] },
-      { name: 'ARCHIVE_CLUB_NZB', value: ARCHIVE_CLUB_NZB, description: 'tcl_clubs number for "Archive" — archived players, listed last in the Players admin. A local number, never overwritten by the tcl_clubs refresh.', consumers: ['players.ts: getPlayerByName', 'clubs.ts: refreshClubsFromPage'] },
+      { name: 'ARCHIVE_CLUB_NZB', value: ARCHIVE_CLUB_NZB, description: 'tcl_clubs number for "Archive" — archived players, listed last in the Players admin. A local number, never overwritten by the tcl_clubs refresh.', consumers: ['clubs.ts: refreshClubsFromPage'] },
       { name: 'FORMER_CLUB_LABELS', value: FORMER_CLUB_LABELS.map(f => `${f.label} = ${f.club_nzb}`).join(', '), description: 'Former club names nzbridge still shows on some older sessions, matched to the club number; its dropdown lists only current names.', consumers: ['clubs.ts: getClubNzbByLabel'] },
       { name: 'SCRAPE_DEFAULT_TO_DATE_WINDOW_DAYS', value: SCRAPE_DEFAULT_TO_DATE_WINDOW_DAYS, description: '(Currently unused — the Pipeline page has no "To date" any more. Retained for possible reuse.)', consumers: [] }
     ]
@@ -149,7 +146,6 @@ const CONSTANTS_SECTIONS: ConstantSection[] = [
   {
     heading: 'Player Search & Identity',
     entries: [
-      { name: 'PLAYER_SEARCH_LIMIT', value: PLAYER_SEARCH_LIMIT, description: 'Row cap for the tracked/nz-number player search.', consumers: ['players.ts: searchPlayers'] },
       { name: 'PLAYER_SEARCH_ALL_LIMIT', value: PLAYER_SEARCH_ALL_LIMIT, description: 'Row cap for the all-players (including untracked) search.', consumers: ['players.ts: searchAllPlayers'] },
     ]
   },
@@ -233,7 +229,6 @@ const CONSTANTS_SECTIONS: ConstantSection[] = [
 //----------------------------------------------------------------------------------
 const FUNCTION_DESCRIPTIONS: Record<string, string> = {
   'PipelineTable.tsx: PipelineTable': 'Owner Pipeline page — the Scrape tab (the steps of a data update) and the History tab (what was scraped, bookmark settings, every run).',
-  'fetchHtml.ts: fetchWithTimeout': 'Fetches a URL with an abort timeout, used by the player lookups on nzbridge.',
   'pipelineScrape.ts: getNextScrapeDay': 'The day after the latest AKBC session stored, used when no day is waiting to be searched.',
   'api/build/bookmark-script/route.ts: GET': 'Returns the code an nzbridge bookmark runs on each click.',
   'PipelineRunsPanel.tsx: PipelineRunsPanel': 'History tab, Pipeline runs: every logged job, newest first, a page at a time.',
@@ -248,7 +243,6 @@ const FUNCTION_DESCRIPTIONS: Record<string, string> = {
   'src/lib/constants.ts (module scope)': "Used to build TOURNAMENT_GROUP_SQL_EXPR's fallback branch.",
   'statsCompute.ts: computePlayerGroupStats': "(Re)computes ta1_player_stats for one tournament group or 'all'.",
   'statsCompute.ts: computePartnerGroupStats': "(Re)computes ta2_partner_stats for one tournament group or 'all'.",
-  'players.ts: searchPlayers': 'Searches tracked players (with an NZ Bridge number) by name.',
   'players.ts: searchAllPlayers': 'Searches all players by name, including untracked ones.',
   'pipelineHistory.ts: getPipelineRunsPaged': 'Returns one page of every logged pipeline job, newest first.',
   'exportSnapshot.ts: exportSnapshot': 'Writes every row of the exported tables to a SQLite file and a JSON file for the mobile app; runs locally only.',

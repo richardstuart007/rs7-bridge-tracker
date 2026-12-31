@@ -18,11 +18,13 @@
 //                 ?clubs= names); ?nzb= renamed ?player_nzb=
 //    2026-12-13 — ?plids= filter added, for the home page's My players
 //    2026-12-14 — reads only the all-time stats period (a1_period = 'all')
+//    2027-01-01 — ?name= ignores apostrophes, as names are stored without them
 //==============================================================================================
 
 import { NextRequest, NextResponse } from 'next/server'
 import { table_query } from 'rs7-shared/table_query'
 import { ROWS_PER_PAGE, STATS_PERIOD_ALL } from '@/src/lib/constants'
+import { playerNameSearch } from '@/src/lib/playerName'
 
 export async function GET(request: NextRequest) {
   const { searchParams } = request.nextUrl
@@ -89,7 +91,7 @@ export async function GET(request: NextRequest) {
 //  which rows are being counted/fetched
 //----------------------------------------------------------------------------------
 function buildWhere(searchParams: URLSearchParams): { where: string; params: (string | number | boolean)[] } {
-  const name       = searchParams.get('name')?.trim()  ?? ''
+  const name       = playerNameSearch(searchParams.get('name') ?? '')
   const player_nzb = searchParams.get('player_nzb')?.trim() ?? ''
   const ranks      = searchParams.get('ranks')?.split(',').filter(Boolean)  ?? []
   const grades     = searchParams.get('grades')?.split(',').filter(Boolean) ?? []
@@ -107,7 +109,7 @@ function buildWhere(searchParams: URLSearchParams): { where: string; params: (st
   if (name) { params.push(`%${name}%`); conditions.push(`pl_name ILIKE $${params.length}`) }
   if (player_nzb) { params.push(`%${player_nzb}%`); conditions.push(`pl_player_nzb::text ILIKE $${params.length}`) }
   if (ranks.length > 0) {
-    // Matches the normalization in populateRanks()/normalizeRank() — pl_rank itself may still
+    // Blank / 'n/a' / 'unknown' ranks are matched as 'No Rank' — pl_rank itself may still
     // hold raw 'n/a'/'unknown'/'' values that the "No Rank" lookup option represents
     const placeholders = ranks.map(r => { params.push(r); return `$${params.length}` }).join(', ')
     conditions.push(`

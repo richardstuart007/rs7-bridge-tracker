@@ -35,7 +35,7 @@ export async function POST(request: NextRequest) {
       const bad = NextResponse.json({ error: 'batch is required' }, { status: 400, headers })
       return bad
     }
-    const run_id = await resolvePipRunId(2, false)
+    const run_id = await resolvePipRunId(false)
     await logPipelineStep({
       run_id, step: 2, batch: body.batch,
       step_name: `Tracked bookmarklet batch ${body.batch} — ${body.players} players, ${body.sessions_fetched} sessions`,

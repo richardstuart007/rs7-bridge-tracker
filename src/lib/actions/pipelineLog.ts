@@ -30,7 +30,7 @@ export type PipelineStatus = {
 //  covers 3 sub-steps of the AKBC group, and each would otherwise grab its own fresh
 //  run_id instead of sharing one.)
 //----------------------------------------------------------------------------------
-export async function resolvePipRunId(step: number, forceNewRun: boolean): Promise<number> {
+export async function resolvePipRunId(forceNewRun: boolean): Promise<number> {
   if (forceNewRun) {
     const newResult = await table_query({
       caller: 'pipelineLog/resolvePipRunId/new',
@@ -138,7 +138,7 @@ export async function logPipelineStep(args: {
 //----------------------------------------------------------------------------------
 //  startPipelineRun — allocates a fresh pip_run_id (MAX+1) and writes the step-0
 //  "Start Run" marker row that every later step of this run reuses via
-//  resolvePipRunId(step, false). This is the only place a new run is created.
+//  resolvePipRunId(false). This is the only place a new run is created.
 //  `toDate` (ISO YYYY-MM-DD) is the run's process-nothing-past cap, recorded on this
 //  step-0 row only. `truncateStaging` clears ts1_sessions/ts2_results as part of
 //  step 0 — used by the self-contained per-day / per-batch scrape cron routes so each
@@ -146,7 +146,7 @@ export async function logPipelineStep(args: {
 //----------------------------------------------------------------------------------
 export async function startPipelineRun(toDate?: string, truncateStaging = false): Promise<{ run_id: number }> {
   const t0 = Date.now()
-  const run_id = await resolvePipRunId(0, true)
+  const run_id = await resolvePipRunId(true)
   if (truncateStaging) {
     const t1 = await table_truncate('ts1_sessions', 'pipelineLog/startPipelineRun-truncate-ts1')
     const t2 = await table_truncate('ts2_results',  'pipelineLog/startPipelineRun-truncate-ts2')

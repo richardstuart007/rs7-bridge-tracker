@@ -56,8 +56,9 @@ then dbadmin copies locallocal → prod.
    - AKBC group → `AKBC_CLUB_NZB` (106).
    - Tracked group → the row's club label matched against `tcl_clubs` names; no match →
      `NO_CLUB_NZB`. The label itself is kept in `s1_club`.
-4. **Players** — `upsertPlayer` finds or creates each `tpl_players` row (by `pl_player_nzb`, else
-   by name) and sets `pl_club_nzb` from the label match.
+4. **Players** — `getOrCreatePlayer` finds each `tpl_players` row by the letters of its name
+   (spaces, hyphens, apostrophes and capitals ignored), or creates one with `pl_player_nzb` 0. Names
+   are stored in one style (`playerName.ts`): O'brien → Obrien, McLeod → Mcleod.
 5. **Write staging** — `ts1_sessions` (one row per run_id) and `ts2_results` (one row per pair).
 
 **Writes:** `tcl_clubs`, `tpl_players`, `ts1_sessions`, `ts2_results`.

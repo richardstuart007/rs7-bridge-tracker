@@ -76,8 +76,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: imported.message, empty: imported.empty, capped: imported.capped }, { status: 400, headers })
     }
 
-    const step     = group === 'akbc' ? 1 : 2
-    const run_id   = await resolvePipRunId(step, false)
+    const run_id   = await resolvePipRunId(false)
     const sessions = await buildSessionsFromStaging(false, imported.from_date, imported.to_date, group, true)
     const results  = await buildResultsFromStaging(false, imported.from_date, imported.to_date, group, true)
 
