@@ -203,7 +203,7 @@ export const BAD_DATA_CODES = {
 
 //
 //  What each data code means: shown beside the "Bad data" badge, and written to the snapshot
-//  export as SNAPSHOT_EXPORT_DATA_CODES
+//  export
 //
 export const DATA_CODE_REASONS: Record<string, string> = {
   [DATA_CODE_GOOD]:                  'Good',
@@ -237,20 +237,13 @@ export const UNKNOWN_SCORE_TYPE = 'UNK'
 export const PLAYER_SEARCH_ALL_LIMIT = 30
 
 //
-//  /owner Snapshot Export tab (exportSnapshot.ts) — the files rs7-bridge-tracker-native
-//  imports. The folder is inside the project and not in git. The same tables and columns go to two
-//  files:
-//    SNAPSHOT_EXPORT_FILENAME    — JSON, SNAPSHOT_EXPORT_VERSION. Temporary: the released app reads
-//                                  it, and it goes once the app reads the .db
-//    SNAPSHOT_EXPORT_DB_FILENAME — SQLite, SNAPSHOT_EXPORT_DB_VERSION, opened by the app as it is
+//  /owner Snapshot Export tab (exportSnapshot.ts) — the SQLite file
+//  rs7-bridge-tracker-native opens as it is. The folder is inside the project and not in git.
+//  SNAPSHOT_EXPORT_DB_VERSION is the file's format version.
 //  The app needs every column it reads and ignores extra tables and columns, so remove or rename one
 //  only together with the app.
-//  SNAPSHOT_EXPORT_DATA_CODES names the JSON's list of DATA_CODE_REASONS, which is not a table.
 //
 export const SNAPSHOT_EXPORT_FOLDER = 'exported_data'
-export const SNAPSHOT_EXPORT_FILENAME = 'rs7-bridge-tracker-snapshot.json'
-export const SNAPSHOT_EXPORT_VERSION = 1
-export const SNAPSHOT_EXPORT_DATA_CODES = 'data_codes'
 export const SNAPSHOT_EXPORT_DB_FILENAME = 'rs7-bridge-tracker-snapshot.db'
 export const SNAPSHOT_EXPORT_DB_VERSION = 2
 
