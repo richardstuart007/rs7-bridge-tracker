@@ -34,3 +34,78 @@ export function parseClubOptions(html: string): { cl_club_nzb: number; cl_club: 
   })
   return clubs
 }
+
+// -----------------------------------------------------------------------
+// A player's own page (online-points.html?mpsr=1&mp_user=N)
+// -----------------------------------------------------------------------
+
+//
+//  The details on a player's page; null where the page doesn't show one
+//
+export type ParsedPlayerDetails = {
+  player_nzb: number | null
+  club:       string | null
+  rank:       string | null
+  grade:      string | null
+  rating:     number | null
+  a_points:   number | null
+  b_points:   number | null
+  c_points:   number | null
+}
+
+//----------------------------------------------------------------------------------
+//  parsePlayerDetails — a player's current details from their own page: number, club and
+//  total points from the block at the top (.mpuser); rank, grade and rating from the
+//  "Current" row of the Yearly Rankings table (its points are blank on the page)
+//  Params:
+//    html — the page's full HTML
+//  Returns: ParsedPlayerDetails — club is the label as shown, e.g. "RBB Auckland Club"
+//----------------------------------------------------------------------------------
+export function parsePlayerDetails(html: string): ParsedPlayerDetails {
+  const $ = cheerio.load(html)
+  const details: ParsedPlayerDetails = { player_nzb: null, club: null, rank: null, grade: null, rating: null, a_points: null, b_points: null, c_points: null }
+
+  //
+  //  Each span in the block ends with, or holds, a ":" divider; the points spans reuse the
+  //  number / club / region classes, so they are told apart by their text
+  //
+  $('.mpuser > span').each((_i, span) => {
+    const text = cleanClubLabel($(span).text())
+    const points = text.match(/^Total ([ABC]) Points\s*:\s*(.*)$/i)
+    if (points) {
+      const value = parseNumber(points[2])
+      if (points[1].toUpperCase() === 'A') details.a_points = value
+      if (points[1].toUpperCase() === 'B') details.b_points = value
+      if (points[1].toUpperCase() === 'C') details.c_points = value
+      return
+    }
+    const label = text.replace(/\s*:$/, '')
+    if ($(span).hasClass('number')) details.player_nzb = parseNumber(label)
+    if ($(span).hasClass('club'))   details.club = label || null
+  })
+
+  $('table').each((_i, table) => {
+    const headers = $(table).find('tr').first().find('th, td').toArray().map(th => $(th).text().trim().toLowerCase())
+    const colYear = headers.indexOf('year')
+    if (colYear < 0) return
+    const currentRow = $(table).find('tr').toArray().find(tr => $($(tr).find('td')[colYear]).text().trim().toLowerCase() === 'current')
+    if (!currentRow) return
+    const cells = $(currentRow).find('td').toArray().map(td => cleanClubLabel($(td).text()))
+    details.rank   = cells[headers.indexOf('rank')] || null
+    details.grade  = cells[headers.indexOf('grade')] || null
+    details.rating = parseNumber(cells[headers.indexOf('rating')] ?? '')
+  })
+
+  return details
+}
+
+//----------------------------------------------------------------------------------
+//  parseNumber — a number as shown on a page (thousands commas allowed)
+//  Params: raw — the text
+//  Returns: the number, or null when the text isn't one
+//----------------------------------------------------------------------------------
+function parseNumber(raw: string): number | null {
+  const text = raw.replace(/,/g, '').trim()
+  const value = /^-?\d+(\.\d+)?$/.test(text) ? Number(text) : null
+  return value
+}

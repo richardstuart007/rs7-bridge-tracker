@@ -29,7 +29,7 @@ user's own browser and posted to the local app (locallocal) by bookmarklets:
 | Bookmark | Group | What it posts |
 |---|---|---|
 | AKBC scrape | `akbc` | One day of the AKBC club search (`results.html?mp_filter_club=106&date_start=&date_end=`), then each session's results page |
-| Players scrape | `tracked` | Each tracked player's history (`online-points.html?mp_user=<player_nzb>`), then each missing session's results page |
+| Players scrape | `tracked` | Each tracked player's history (`online-points.html?mp_user=<player_nzb>`), then each missing session's results page. The history page also updates that player's club, rank, grade, rating and points in `tpl_players` (tracked players only) |
 
 The installed bookmark is only a loader: each click fetches the current script from
 `GET /api/build/bookmark-script`. An AKBC click starts with the last day searched, so a day that

@@ -4,10 +4,11 @@ import * as cheerio from 'cheerio'
 import { table_query } from 'rs7-shared/table_query'
 import { table_write } from 'rs7-shared/table_write'
 import { table_upsert } from 'rs7-shared/table_upsert'
+import { table_update } from 'rs7-shared/table_update'
 import { write_logging } from 'rs7-shared/write_logging'
 import { extractRunIds, parseDate } from '@/src/lib/scrapeUtils'
 import { logPipelineStep, nextPipBatch, resolvePipRunId } from '@/src/lib/actions/pipelineLog'
-import { cleanClubLabel, parseClubOptions } from '@/src/lib/scrape/parseHtml'
+import { cleanClubLabel, parseClubOptions, parsePlayerDetails } from '@/src/lib/scrape/parseHtml'
 import { standardPlayerName, playerNameKeySql } from '@/src/lib/playerName'
 import { refreshClubsFromPage, getClubNzbByLabel, matchClubNzb } from '@/src/lib/clubs'
 
@@ -617,8 +618,9 @@ export async function findMissingTrackedRunIds(html: string): Promise<{ on_page:
 
 //----------------------------------------------------------------------------------
 //  checkTrackedPlayerPage — the tracked bookmarklet's per-player step: finds the missing
-//  run_ids on the player's online-points page and logs the per-player step 2 row
-//  (pip_batch = the click's batch, pip_sub_sub = the player's index)
+//  run_ids on the player's online-points page, saves the player's details shown on it
+//  (savePlayerDetails) and logs the per-player step 2 row (pip_batch = the click's batch,
+//  pip_sub_sub = the player's index)
 //  Params:
 //    plid    — pl_plid of the tracked player
 //    html    — the player's online-points page, fetched by the browser
@@ -633,6 +635,7 @@ export async function checkTrackedPlayerPage(plid: number, html: string, batch: 
   if (!player) throw new Error(`checkTrackedPlayerPage: plid ${plid} is not a tracked player`)
   const run_id = await resolvePipRunId(false)
   const { on_page, missing } = await findMissingTrackedRunIds(html)
+  await savePlayerDetails(player, html)
   await trace('checkTrackedPlayerPage', `${player.pl_name} — ${on_page} run_ids on page, ${missing.length} missing`)
   await logPipelineStep({
     run_id, step: 2, batch, sub_sub,
@@ -641,6 +644,58 @@ export async function checkTrackedPlayerPage(plid: number, html: string, batch: 
   })
   const result = { pl_name: player.pl_name, on_page, missing }
   return result
+}
+
+//----------------------------------------------------------------------------------
+//  savePlayerDetails — updates a tracked player's club, rank, grade, rating and A/B/C points
+//  from their online-points page. Nothing is saved unless the page shows the player's own
+//  NZ number; a detail the page doesn't show, or a club name not in tcl_clubs, keeps its
+//  stored value. Problems are logged as warnings and never stop the scrape
+//  Params:
+//    player — the tracked player (pl_plid, pl_name, pl_player_nzb)
+//    html   — the player's online-points page
+//----------------------------------------------------------------------------------
+async function savePlayerDetails(player: { pl_plid: number; pl_name: string; pl_player_nzb: number }, html: string): Promise<void> {
+  const details = parsePlayerDetails(html)
+  if (details.player_nzb !== player.pl_player_nzb) {
+    write_logging({ lg_functionname: 'savePlayerDetails', lg_caller: 'pipelineScrape/player-details', lg_msg: `Details of ${player.pl_name} not updated: the page shows NZ number ${details.player_nzb ?? 'none'}, expected ${player.pl_player_nzb}`, lg_severity: 'W' })
+    return
+  }
+
+  //
+  //  The page adds " Club" to the club's name ("RBB Auckland Club"), so the label is matched as
+  //  shown first, then without it
+  //
+  const club = details.club ?? ''
+  const clubNzbByLabel = await getClubNzbByLabel('savePlayerDetails')
+  const shownClubNzb = matchClubNzb(club, clubNzbByLabel)
+  const pl_club_nzb = shownClubNzb !== NO_CLUB_NZB ? shownClubNzb : matchClubNzb(club.replace(/\s+club$/i, ''), clubNzbByLabel)
+
+  const found: { column: string; value: string | number | null }[] = [
+    { column: 'pl_club_nzb', value: pl_club_nzb === NO_CLUB_NZB ? null : pl_club_nzb },
+    { column: 'pl_rank',     value: details.rank },
+    { column: 'pl_grade',    value: details.grade },
+    { column: 'pl_rating',   value: details.rating },
+    { column: 'pl_a_points', value: details.a_points },
+    { column: 'pl_b_points', value: details.b_points },
+    { column: 'pl_c_points', value: details.c_points }
+  ]
+  const unread = found.filter(f => f.value === null).map(f => f.column)
+  if (unread.length > 0) {
+    write_logging({ lg_functionname: 'savePlayerDetails', lg_caller: 'pipelineScrape/player-details', lg_msg: `Details of ${player.pl_name} kept as stored, not read from the page (club shown: "${club}"): ${unread.join(', ')}`, lg_severity: 'W' })
+  }
+  const columnValuePairs = found.flatMap(f => f.value === null ? [] : [{ column: f.column, value: f.value }])
+  if (columnValuePairs.length === 0) return
+
+  const updateResult = await table_update({
+    caller: 'pipelineScrape/player-details',
+    table: 'tpl_players',
+    columnValuePairs,
+    whereColumnValuePairs: [{ column: 'pl_plid', value: player.pl_plid }]
+  })
+  if (!updateResult.ok) {
+    write_logging({ lg_functionname: 'savePlayerDetails', lg_caller: 'pipelineScrape/player-details', lg_msg: `Failed to update the details of ${player.pl_name}: ` + updateResult.error, lg_severity: 'E' })
+  }
 }
 
 //----------------------------------------------------------------------------------

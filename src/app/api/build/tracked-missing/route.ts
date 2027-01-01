@@ -2,7 +2,8 @@
 //  1) DESCRIPTION
 //    POST /api/build/tracked-missing?plid=N&batch=B&sub_sub=NN — the tracked bookmarklet's
 //    per-player step: takes the player's online-points page (fetched by the browser), returns
-//    the run_ids on it that are not stored yet, and logs the per-player step 2 row exactly as
+//    the run_ids on it that are not stored yet, saves the player's club, rank, grade, rating
+//    and points shown on it, and logs the per-player step 2 row exactly as
 //    the cron scrape does (checkTrackedPlayerPage).
 //
 //    Parameters:

@@ -34,7 +34,7 @@ function NzbridgeSection() {
       </p>
       <ul className={UL}>
         <li><Code>results.html?mp_filter_club=&lt;id&gt;&amp;date_start=&amp;date_end=</Code> — one day&apos;s club results search — used by Scrape AKBC</li>
-        <li><Code>online-points.html?mp_user=&lt;nzb&gt;</Code> — a tracked player&apos;s full match history (no date range — NZB returns everything) — used by Scrape Tracked Players</li>
+        <li><Code>online-points.html?mp_user=&lt;nzb&gt;</Code> — a tracked player&apos;s full match history (no date range — NZB returns everything), and their current club, rank, grade, rating and points — used by Scrape Tracked Players</li>
         <li><Code>results.html?run_id=&lt;id&gt;</Code> — one session&apos;s results page (header + every pair&apos;s score) — used by both scrape steps once a run_id is found</li>
       </ul>
 
@@ -437,7 +437,7 @@ function ScrapeSection() {
       </ol>
 
       <h4 className={H4}>Output</h4>
-      <p className={P}><Code>ts1_sessions</Code>, <Code>ts2_results</Code>; new <Code>tpl_players</Code> rows created on demand.</p>
+      <p className={P}><Code>ts1_sessions</Code>, <Code>ts2_results</Code>; new <Code>tpl_players</Code> rows created on demand. Scrape Tracked Players also updates each tracked player&apos;s club, rank, grade, rating and points.</p>
 
       <h4 className={H4}>Consumers</h4>
       <h5 className={H5}>Build Sessions</h5>

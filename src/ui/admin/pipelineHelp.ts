@@ -86,7 +86,7 @@ const AKBC_RUN_LINES = [
 
 const TRACKED_RUN_LINES = [
   ...bookmarkRunSteps(TRACKED_BOOKMARK),
-  `3. A box opens at the top right: this is the scrape. It lists every tracked player and checks each one in turn. Under each player it fetches that player's missing sessions, up to ${TRACKED_BOOKMARKLET_MAX_SESSIONS} per click.`,
+  `3. A box opens at the top right: this is the scrape. It lists every tracked player and checks each one in turn, updating that player's club, rank, grade, rating and points. Under each player it fetches that player's missing sessions, up to ${TRACKED_BOOKMARKLET_MAX_SESSIONS} per click.`,
   `4. When the box says "limit of ${TRACKED_BOOKMARKLET_MAX_SESSIONS} reached, click the bookmark again to continue", click the bookmark again. A full click takes a while (about 5 s per session) — leave the nzbridge tab open until it finishes; if it is closed early, what was already imported is kept. Stop when it says "all players checked".`,
   '5. If it says "Stopped", read the reason, then click the bookmark again; it carries on from where it stopped.',
 ]
