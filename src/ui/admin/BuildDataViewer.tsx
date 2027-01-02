@@ -30,7 +30,8 @@ import {
   DataTable, SectionHeader, FText, FDate, FSelect, FMultiSelect, rowKey, dateKey, numMatch,
   type Row, type SharedKey, type SharedFilters, SHARED_KEYS
 } from '@/src/ui/admin/DataTableShared'
-import { TOURNAMENT_GROUPS, SCORING_TYPES } from '@/src/lib/constants'
+import { TOURNAMENT_GROUPS, SCORING_TYPES, DAYS_OF_WEEK, EARLIEST_DATA_DATE } from '@/src/lib/constants'
+import { nzbSessionUrl } from '@/src/lib/nzbSessionUrl'
 
 type Tab = 'ts1' | 'ts2' | 'tse' | 'tre' | 'tpl' | 'tpa' | 'ta1' | 'ta2' | 'filters'
 
@@ -49,7 +50,6 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'filters', label: 'Filters' },
 ]
 
-const YEARS = [2026, 2025, 2024, 2023, 2022, 2021]
 
 type TabProps = { sharedFilters: SharedFilters; onKeyClick: (patch: SharedFilters) => void }
 
@@ -114,7 +114,7 @@ function PlayersTab({ sharedFilters, onKeyClick }: TabProps) {
   const [filter_club_nzb,         setFilter_club_nzb]         = useState<string[]>([])
   const [filter_rank,         setFilter_rank]         = useState('')
   const [filter_grade,        setFilter_grade]        = useState<string[]>([])
-  const [filter_all_results,  setFilter_all_results]  = useState('all')
+  const [filter_tracked,  setFilter_tracked]  = useState('all')
 
   //--------------------------------------------------------------------------------------------
   //  loadPlayers — fetches getAllPlayers into `players`
@@ -145,8 +145,8 @@ function PlayersTab({ sharedFilters, onKeyClick }: TabProps) {
     if (filter_club_nzb.length > 0 && !filter_club_nzb.includes(String(r.pl_club_nzb ?? ''))) return false
     if (filter_rank && !String(r.pl_rank ?? '').toLowerCase().includes(filter_rank.toLowerCase())) return false
     if (filter_grade.length > 0 && !filter_grade.includes(String(r.pl_grade ?? ''))) return false
-    if (filter_all_results !== 'all') {
-      const want = filter_all_results === 'yes'
+    if (filter_tracked !== 'all') {
+      const want = filter_tracked === 'yes'
       if (Boolean(r.pl_tracked) !== want) return false
     }
     return true
@@ -159,7 +159,7 @@ function PlayersTab({ sharedFilters, onKeyClick }: TabProps) {
     pl_club_nzb:         <FMultiSelect options={club_nzbOptions} value={filter_club_nzb} onChange={setFilter_club_nzb} />,
     pl_rank:             <FText placeholder='rank…'  value={filter_rank} onChange={setFilter_rank} />,
     pl_grade:            <FMultiSelect options={gradeOptions} value={filter_grade} onChange={setFilter_grade} />,
-    pl_tracked:      <FSelect value={filter_all_results} onChange={setFilter_all_results}>
+    pl_tracked:      <FSelect value={filter_tracked} onChange={setFilter_tracked}>
                             <option value='all'>all</option><option value='yes'>Yes</option><option value='no'>No</option>
                           </FSelect>,
   }
@@ -190,6 +190,11 @@ function PlayersTab({ sharedFilters, onKeyClick }: TabProps) {
 function SessionsTab({ sharedFilters, onKeyClick }: TabProps) {
   const [error,              setError]              = useState<string | null>(null)
   const [sessYear,           setSessYear]           = useState(new Date().getFullYear())
+  //
+  //  The years with data, newest first: this year back to the year of EARLIEST_DATA_DATE
+  //
+  const thisYear = new Date().getFullYear()
+  const years = Array.from({ length: thisYear - parseInt(EARLIEST_DATA_DATE, 10) + 1 }, (_, i) => thisYear - i)
   const [sessions,           setSessions]           = useState<Row[]>([])
   const [sessLoading,        setSessLoading]        = useState(false)
   const [selectedSess,       setSelectedSess]       = useState<Row | null>(null)
@@ -199,7 +204,7 @@ function SessionsTab({ sharedFilters, onKeyClick }: TabProps) {
   const [filter_date,        setFilter_date]        = useState('')
   const [filter_score_type,     setFilter_score_type]     = useState<string[]>([])
   const [filter_club_nzb,        setFilter_club_nzb]        = useState<string[]>([])
-  const [filter_name,        setFilter_name]        = useState('')
+  const [filter_event_name,        setFilter_event_name]        = useState('')
   const [filter_tournament,  setFilter_tournament]  = useState<string[]>([])
   const [filter_event_type,  setFilter_event_type]  = useState<Set<string>>(new Set())
   const [eventTypeOptions,   setEventTypeOptions]   = useState<string[]>([])
@@ -209,7 +214,6 @@ function SessionsTab({ sharedFilters, onKeyClick }: TabProps) {
   const [checking,           setChecking]           = useState(false)
   const [checkMessage,       setCheckMessage]       = useState('')
   const tournamentTypes: string[] = [...TOURNAMENT_GROUPS]
-  const dayNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 
   //--------------------------------------------------------------------------------------------
   //  loadSessions — fetches getSessionsByYear(y) into `sessions`
@@ -255,7 +259,7 @@ function SessionsTab({ sharedFilters, onKeyClick }: TabProps) {
   const club_nzbOptions = Array.from(new Set(sessions.map(r => String(r.se_club_nzb ?? '')))).filter(Boolean).sort()
 
   const filteredSessions = sessions.filter(r => {
-    if (filter_name      && !String(r.se_event_name       ?? '').toLowerCase().includes(filter_name.toLowerCase()))  return false
+    if (filter_event_name      && !String(r.se_event_name       ?? '').toLowerCase().includes(filter_event_name.toLowerCase()))  return false
     if (filter_date      && dateKey(r.se_date) !== filter_date) return false
     if (filter_club_nzb.length > 0 && !filter_club_nzb.includes(String(r.se_club_nzb ?? ''))) return false
     if (filter_seid      && !String(r.se_seid    ?? '').includes(filter_seid))                              return false
@@ -276,9 +280,9 @@ function SessionsTab({ sharedFilters, onKeyClick }: TabProps) {
     se_seid:      <FText placeholder='seid…' value={filter_seid}     onChange={setFilter_seid} />,
     se_run_id:    <FText placeholder='id…'   value={filter_run_id}   onChange={setFilter_run_id} />,
     se_date:      <FDate value={filter_date} onChange={setFilter_date} />,
-    se_day_of_week:  <FMultiSelect options={dayNames} value={filter_day_of_week} onChange={setFilter_day_of_week} />,
+    se_day_of_week:  <FMultiSelect options={DAYS_OF_WEEK} value={filter_day_of_week} onChange={setFilter_day_of_week} />,
     se_score_type:      <FMultiSelect options={[...SCORING_TYPES]} value={filter_score_type} onChange={setFilter_score_type} />,
-    se_event_name:         <FText placeholder='name…' value={filter_name} onChange={setFilter_name} />,
+    se_event_name:         <FText placeholder='name…' value={filter_event_name} onChange={setFilter_event_name} />,
     se_club_nzb:     <FMultiSelect options={club_nzbOptions} value={filter_club_nzb} onChange={setFilter_club_nzb} />,
     se_tournament:   <FMultiSelect options={tournamentTypes} value={filter_tournament} onChange={setFilter_tournament} />,
     se_event_type:   <EventTypeSelect selected={filter_event_type} onChange={setFilter_event_type}
@@ -293,7 +297,7 @@ function SessionsTab({ sharedFilters, onKeyClick }: TabProps) {
 
   const sessCellRenderers: Record<string, (val: unknown) => React.ReactNode> = {
     se_run_id: val => (
-      <a href={`https://www.nzbridge.co.nz/results.html?run_id=${val}`}
+      <a href={nzbSessionUrl(String(val))}
          target='_blank' rel='noopener noreferrer'
          className='text-blue-600 hover:underline'
          onClick={e => e.stopPropagation()}>
@@ -308,7 +312,7 @@ function SessionsTab({ sharedFilters, onKeyClick }: TabProps) {
       <div className='rounded border border-gray-200 p-3'>
         <SectionHeader label='tse_sessions — sessions' shown={filteredSessions.length} total={sessions.length} loading={sessLoading}>
           <FSelect value={String(sessYear)} onChange={v => setSessYear(parseInt(v, 10))}>
-            {YEARS.map(y => <option key={y} value={y}>{y}</option>)}
+            {years.map(y => <option key={y} value={y}>{y}</option>)}
           </FSelect>
           <MyButton onClick={() => loadSessions(sessYear)} disabled={sessLoading}
             overrideClass='rounded bg-gray-100 border border-gray-300 px-2 py-0.5 text-xs hover:bg-gray-200 disabled:opacity-50 text-gray-700 h-auto md:h-auto'>
@@ -508,8 +512,8 @@ function PlayerStatsTab({ sharedFilters, onKeyClick }: TabProps) {
   const [filter_period,      setFilter_period]      = useState<string[]>([])
   const [filter_score_type,     setFilter_score_type]     = useState<string[]>([])
   const [filter_sessions,    setFilter_sessions]    = useState('')
-  const [filter_avg,         setFilter_avg]         = useState('')
-  const [filter_stddev,      setFilter_stddev]      = useState('')
+  const [filter_score_avg,         setFilter_score_avg]         = useState('')
+  const [filter_score_stddev,      setFilter_score_stddev]      = useState('')
 
   //--------------------------------------------------------------------------------------------
   //  load — fetches getAllPlayerStats into `stats`
@@ -541,8 +545,8 @@ function PlayerStatsTab({ sharedFilters, onKeyClick }: TabProps) {
     if (filter_period.length > 0 && !filter_period.includes(String(r.a1_period ?? ''))) return false
     if (filter_score_type.length > 0 && !filter_score_type.includes(String(r.a1_score_type ?? ''))) return false
     if (!numMatch(filter_sessions, r.a1_sessions)) return false
-    if (!numMatch(filter_avg,      r.a1_score_avg))      return false
-    if (!numMatch(filter_stddev,   r.a1_score_stddev))   return false
+    if (!numMatch(filter_score_avg,      r.a1_score_avg))      return false
+    if (!numMatch(filter_score_stddev,   r.a1_score_stddev))   return false
     return true
   })
 
@@ -553,8 +557,8 @@ function PlayerStatsTab({ sharedFilters, onKeyClick }: TabProps) {
     a1_period:   <FMultiSelect options={periodOptions}  value={filter_period}  onChange={setFilter_period} />,
     a1_score_type:  <FMultiSelect options={score_typeOptions} value={filter_score_type} onChange={setFilter_score_type} />,
     a1_sessions: <FText placeholder='sessions…' value={filter_sessions} onChange={setFilter_sessions} />,
-    a1_score_avg:      <FText placeholder='avg…'      value={filter_avg}      onChange={setFilter_avg} />,
-    a1_score_stddev:   <FText placeholder='stddev…'   value={filter_stddev}   onChange={setFilter_stddev} />,
+    a1_score_avg:      <FText placeholder='avg…'      value={filter_score_avg}      onChange={setFilter_score_avg} />,
+    a1_score_stddev:   <FText placeholder='stddev…'   value={filter_score_stddev}   onChange={setFilter_score_stddev} />,
   }
 
   return (
@@ -591,8 +595,8 @@ function PartnerStatsTab({ sharedFilters, onKeyClick }: TabProps) {
   const [filter_period,      setFilter_period]      = useState<string[]>([])
   const [filter_score_type,     setFilter_score_type]     = useState<string[]>([])
   const [filter_sessions,    setFilter_sessions]    = useState('')
-  const [filter_avg,         setFilter_avg]         = useState('')
-  const [filter_stddev,      setFilter_stddev]      = useState('')
+  const [filter_score_avg,         setFilter_score_avg]         = useState('')
+  const [filter_score_stddev,      setFilter_score_stddev]      = useState('')
 
   //--------------------------------------------------------------------------------------------
   //  load — fetches getAllPartnerStats into `stats`
@@ -623,8 +627,8 @@ function PartnerStatsTab({ sharedFilters, onKeyClick }: TabProps) {
     if (filter_period.length > 0 && !filter_period.includes(String(r.a2_period ?? ''))) return false
     if (filter_score_type.length > 0 && !filter_score_type.includes(String(r.a2_score_type ?? ''))) return false
     if (!numMatch(filter_sessions, r.a2_sessions)) return false
-    if (!numMatch(filter_avg,      r.a2_score_avg))      return false
-    if (!numMatch(filter_stddev,   r.a2_score_stddev))   return false
+    if (!numMatch(filter_score_avg,      r.a2_score_avg))      return false
+    if (!numMatch(filter_score_stddev,   r.a2_score_stddev))   return false
     return true
   })
 
@@ -634,8 +638,8 @@ function PartnerStatsTab({ sharedFilters, onKeyClick }: TabProps) {
     a2_period:   <FMultiSelect options={periodOptions}  value={filter_period}  onChange={setFilter_period} />,
     a2_score_type:  <FMultiSelect options={score_typeOptions} value={filter_score_type} onChange={setFilter_score_type} />,
     a2_sessions: <FText placeholder='sessions…' value={filter_sessions} onChange={setFilter_sessions} />,
-    a2_score_avg:      <FText placeholder='avg…'      value={filter_avg}      onChange={setFilter_avg} />,
-    a2_score_stddev:   <FText placeholder='stddev…'   value={filter_stddev}   onChange={setFilter_stddev} />,
+    a2_score_avg:      <FText placeholder='avg…'      value={filter_score_avg}      onChange={setFilter_score_avg} />,
+    a2_score_stddev:   <FText placeholder='stddev…'   value={filter_score_stddev}   onChange={setFilter_score_stddev} />,
   }
 
   return (

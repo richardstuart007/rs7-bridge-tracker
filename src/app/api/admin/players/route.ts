@@ -23,7 +23,7 @@
 
 import { NextRequest, NextResponse } from 'next/server'
 import { table_query } from 'rs7-shared/table_query'
-import { ROWS_PER_PAGE, STATS_PERIOD_ALL } from '@/src/lib/constants'
+import { ROWS_PER_PAGE, STATS_PERIOD_ALL, TOURNAMENT_GROUP_ALL } from '@/src/lib/constants'
 import { playerNameSearch } from '@/src/lib/playerName'
 
 export async function GET(request: NextRequest) {
@@ -42,9 +42,9 @@ export async function GET(request: NextRequest) {
     LEFT JOIN (
       SELECT a1_plid,
              SUM(a1_sessions) AS a1_sessions,
-             MAX(a1_score_avg) FILTER (WHERE a1_score_type = 'MP') AS a1_avg_pct
+             MAX(a1_score_avg) FILTER (WHERE a1_score_type = 'MP') AS a1_score_avg
       FROM ta1_player_stats
-      WHERE a1_group = 'all' AND a1_period = '${STATS_PERIOD_ALL}'
+      WHERE a1_group = '${TOURNAMENT_GROUP_ALL}' AND a1_period = '${STATS_PERIOD_ALL}'
       GROUP BY a1_plid
     ) s ON s.a1_plid = pl_plid
     ${where}
@@ -59,19 +59,21 @@ export async function GET(request: NextRequest) {
           SELECT pl_plid, pl_name, pl_club_nzb, cl_club, pl_grade, pl_rank,
                  pl_a_points, pl_rating,
                  COALESCE(s.a1_sessions, 0) AS a1_sessions,
-                 COALESCE(s.a1_avg_pct, 0)  AS a1_avg_pct,
+                 COALESCE(s.a1_score_avg, 0)  AS a1_score_avg,
                  pl_tracked, pl_player_nzb
           ${fromJoin}
           ORDER BY pl_name ASC
           LIMIT ${itemsPerPage} OFFSET ${offset}
         `,
-        params
+        params,
+        skipCache: true
       }),
       table_query({
         caller: 'admin/players/count',
         table: 'tpl_players',
         query: `SELECT COUNT(*)::int AS n ${fromJoin}`,
-        params
+        params,
+        skipCache: true
       })
     ])
 

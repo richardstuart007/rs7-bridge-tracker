@@ -92,7 +92,21 @@ import {
   CONSISTENCY_MIN_SESSIONS,
   STATS_PERIOD_ALL,
   STATS_PERIOD_RECENT,
-  RANKING_RECENT_MONTHS
+  RANKING_RECENT_MONTHS,
+  IS_DEV,
+  LOCAL_ONLY_MESSAGE,
+  CHART_MAX_DATE_LABELS,
+  TOURNAMENT_GROUP_ALL,
+  PIPELINE_STEPS,
+  AKBC_IMPORT_STEP_NAME,
+  PLAYER_SEARCH_MIN_LETTERS,
+  PLAYER_SEARCH_CLOSE_DELAY_MS,
+  NO_PLAYER_NZB_SORT_VALUE,
+  RANKING_SESSIONS_MIN_OPTIONS,
+  RANKING_SESSIONS_MIN_OPTIONS_XIMP,
+  RANKING_SESSIONS_MIN_OPTIONS_PARTNER,
+  RANKING_SESSIONS_MIN_OPTIONS_PARTNER_XIMP,
+  RANKING_DEFAULT_SCORE_TYPE
 } from '@/src/lib/constants'
 
 //----------------------------------------------------------------------------------
@@ -138,6 +152,7 @@ const CONSTANTS_SECTIONS: ConstantSection[] = [
     heading: 'Tournament Groups',
     entries: [
       { name: 'TOURNAMENT_GROUPS', value: TOURNAMENT_GROUPS, description: "Tournament group codes — derived from the last character of se_tournament.", consumers: ['BuildDataViewer.tsx: SessionsTab', 'stats.ts: rebuildPlayerStats', 'stats.ts: rebuildPartnerStats'] },
+      { name: 'TOURNAMENT_GROUP_ALL', value: TOURNAMENT_GROUP_ALL, description: "The a1_group / a2_group value for every tournament group together.", consumers: ['stats.ts: rebuildPlayerStats', 'stats.ts: rebuildPartnerStats', 'api/admin/players/route.ts: GET', 'api/rankings/route.ts: GET', 'players.ts: getPartnerStats', 'PlayerPageClient.tsx: PlayerPageClient', 'RankingsPageClient.tsx: RankingsPageClient'] },
       { name: 'TOURNAMENT_DEFAULT_GROUP', value: TOURNAMENT_DEFAULT_GROUP, description: "Fallback tournament group for every se_tournament value not ending in 'A' or 'B'.", consumers: ['src/lib/constants.ts (module scope)'] },
       { name: 'TOURNAMENT_GROUP_SQL_EXPR', value: TOURNAMENT_GROUP_SQL_EXPR, description: "Shared SQL CASE expression deriving a session's tournament group, kept in one place instead of duplicated per file.", consumers: ['statsCompute.ts: computePlayerGroupStats, computePartnerGroupStats'] }
     ]
@@ -145,12 +160,17 @@ const CONSTANTS_SECTIONS: ConstantSection[] = [
   {
     heading: 'Player Search & Identity',
     entries: [
+      { name: 'PLAYER_SEARCH_MIN_LETTERS', value: PLAYER_SEARCH_MIN_LETTERS, description: "Letters needed before the player search box searches.", consumers: ['HomeStart.tsx: HomeStart', 'RankingsPageClient.tsx: RankingsPageClient'] },
+      { name: 'PLAYER_SEARCH_CLOSE_DELAY_MS', value: PLAYER_SEARCH_CLOSE_DELAY_MS, description: "How long the search list stays open after leaving the box, in milliseconds, so a click on a name still counts.", consumers: ['HomeStart.tsx: HomeStart', 'RankingsPageClient.tsx: RankingsPageClient'] },
+      { name: 'NO_PLAYER_NZB_SORT_VALUE', value: NO_PLAYER_NZB_SORT_VALUE, description: "Stands in for a missing NZ number when a pair is put in NZ number order, so that player comes last.", consumers: ['SessionPageClient.tsx: SessionPageClient'] },
       { name: 'PLAYER_SEARCH_ALL_LIMIT', value: PLAYER_SEARCH_ALL_LIMIT, description: 'Row cap for the all-players (including untracked) search.', consumers: ['players.ts: searchAllPlayers'] },
     ]
   },
   {
     heading: 'Pipeline',
     entries: [
+      { name: 'PIPELINE_STEPS', value: Object.entries(PIPELINE_STEPS).map(([name, step]) => `${step}: ${name}`).join(' | '), description: 'The number of each pipeline step in the pipeline log. Stored in every logged row, so not to be changed on its own.', consumers: ['PipelineTable.tsx: PipelineTable', 'PipelineRunsPanel.tsx: PipelineRunsPanel', 'stats.ts: rebuildPlayerStats', 'stats.ts: rebuildPartnerStats', 'buildSteps.ts: buildResultsFromStaging'] },
+      { name: 'AKBC_IMPORT_STEP_NAME', value: AKBC_IMPORT_STEP_NAME, description: "How an AKBC import's name in the pipeline log starts. The History tab finds the days searched by it.", consumers: ['AkbcDaysPanel.tsx: AkbcDaysPanel'] },
     ]
   },
   {
@@ -165,6 +185,11 @@ const CONSTANTS_SECTIONS: ConstantSection[] = [
   {
     heading: 'Rankings',
     entries: [
+      { name: 'RANKING_DEFAULT_SCORE_TYPE', value: RANKING_DEFAULT_SCORE_TYPE, description: "The scoring type Rankings starts on.", consumers: ['api/rankings/route.ts: GET', 'RankingsPageClient.tsx: RankingsPageClient'] },
+      { name: 'RANKING_SESSIONS_MIN_OPTIONS', value: RANKING_SESSIONS_MIN_OPTIONS, description: "Players tab: minimum-sessions choices for MP and VP.", consumers: ['RankingsPageClient.tsx: RankingsPageClient'] },
+      { name: 'RANKING_SESSIONS_MIN_OPTIONS_XIMP', value: RANKING_SESSIONS_MIN_OPTIONS_XIMP, description: "Players tab: minimum-sessions choices for XIMP.", consumers: ['RankingsPageClient.tsx: RankingsPageClient'] },
+      { name: 'RANKING_SESSIONS_MIN_OPTIONS_PARTNER', value: RANKING_SESSIONS_MIN_OPTIONS_PARTNER, description: "Partnerships tab: minimum-sessions choices for MP and VP.", consumers: ['RankingsPageClient.tsx: RankingsPageClient'] },
+      { name: 'RANKING_SESSIONS_MIN_OPTIONS_PARTNER_XIMP', value: RANKING_SESSIONS_MIN_OPTIONS_PARTNER_XIMP, description: "Partnerships tab: minimum-sessions choices for XIMP.", consumers: ['RankingsPageClient.tsx: RankingsPageClient'] },
       { name: 'MIN_RANKING_SESSIONS_MP', value: MIN_RANKING_SESSIONS_MP, description: 'Minimum MP sessions a player needs for a real precomputed rank (a1_avg_rank/a1_group_total/a1_pct_rank) — below this the rank is NULL rather than a number skewed by a small sample.', consumers: ['statsCompute.ts: computePlayerGroupStats', 'RankingsPageClient.tsx: RankingsPageClient'] },
       { name: 'MIN_RANKING_SESSIONS_VP', value: MIN_RANKING_SESSIONS_VP, description: 'Same as MIN_RANKING_SESSIONS_MP, for VP scoring.', consumers: ['statsCompute.ts: computePlayerGroupStats', 'RankingsPageClient.tsx: RankingsPageClient'] },
       { name: 'MIN_RANKING_SESSIONS_XIMP', value: MIN_RANKING_SESSIONS_XIMP, description: 'Same as MIN_RANKING_SESSIONS_MP, for XIMP scoring — much lower since XIMP sessions are far rarer than MP/VP.', consumers: ['statsCompute.ts: computePlayerGroupStats', 'RankingsPageClient.tsx: RankingsPageClient'] },
@@ -207,9 +232,12 @@ const CONSTANTS_SECTIONS: ConstantSection[] = [
       { name: 'PLAYER_SUMMARY_OPEN_STORAGE_KEY', value: PLAYER_SUMMARY_OPEN_STORAGE_KEY, description: 'localStorage key remembering whether the player page\'s "Player summary" box was left open or closed (one setting for every player on this device).', consumers: ['PlayerPageClient.tsx: PlayerPageClient'] },
       { name: 'MY_PLAYERS_STORAGE_KEY', value: MY_PLAYERS_STORAGE_KEY, description: 'localStorage key holding the pl_plids a person has starred (My players) in this browser.', consumers: ['useMyPlayers.ts: useMyPlayers'] },
       { name: 'APP_TITLE', value: APP_TITLE, description: 'The app name: the start of every browser tab title, the Home heading and the player / session page header.', consumers: ['layout.tsx: RootLayout', 'HomePageClient.tsx: HomePageClient', 'AppHeader.tsx: AppHeader', 'player/[id]/page.tsx: generateMetadata', 'session/[id]/page.tsx: generateMetadata'] },
+      { name: 'IS_DEV', value: IS_DEV, description: "Running on the user's own PC rather than the live site: shows the Run ID and partnership ID columns, and allows the snapshot export, the page import and the tracked tick.", consumers: ['layout.tsx: RootLayout', 'exportSnapshot.ts: exportSnapshot', 'build/import-akbc-page/route.ts: POST', 'admin/players/[id]/tracked/route.ts: PATCH', 'HomePageClient.tsx: HomePageClient', 'ResultsHistory.tsx: ResultsHistoryTable', 'RankingsPageClient.tsx: RankingsPageClient'] },
+      { name: 'LOCAL_ONLY_MESSAGE', value: LOCAL_ONLY_MESSAGE, description: 'The answer from an address that only works when IS_DEV.', consumers: ['build/import-akbc-page/route.ts: POST', 'admin/players/[id]/tracked/route.ts: PATCH'] },
       { name: 'HOME_LATEST_SESSIONS_LIMIT', value: HOME_LATEST_SESSIONS_LIMIT, description: "Number of events in the home page's Latest sessions list (the rounds of one event are one row).", consumers: ['HomeStart.tsx: HomeStart'] },
       { name: 'RECENT_FORM_SESSIONS', value: RECENT_FORM_SESSIONS, description: 'Recent form: how many of the latest sessions (summaries left out) are averaged and shown next to the all-time average. Also the graph\'s starting Smooth setting, so the two match.', consumers: ['players.ts: getRecentForm', 'PlayerPageClient.tsx: recentFormLines', 'formatRecentForm.ts: formatRecentForm', 'PerformanceChart.tsx: PerformanceChart'] },
       { name: 'CHART_SMOOTHING_OPTIONS', value: CHART_SMOOTHING_OPTIONS, description: "The graph's Smooth choices, in sessions (0 = Off).", consumers: ['PerformanceChart.tsx: PerformanceChart'] },
+      { name: 'CHART_MAX_DATE_LABELS', value: CHART_MAX_DATE_LABELS, description: "Most date labels along the bottom of the performance graph.", consumers: ['PerformanceChart.tsx: PerformanceChart'] },
       { name: 'CONSISTENCY_MIN_SESSIONS', value: CONSISTENCY_MIN_SESSIONS, description: 'Player Stats tab: the Consistency figure shows only when the player has at least this many sessions in the group.', consumers: ['PlayerPageClient.tsx: PlayerPageClient'] },
       { name: 'EARLIEST_DATA_DATE', value: EARLIEST_DATA_DATE, description: "Earliest date the app's data begins — the min bound on every session/result date picker.", consumers: ['HomePageClient.tsx: HomePageClient', 'PlayerPageClient.tsx: PlayerPageClient'] },
       { name: 'CHART_TOP_N_PRESELECTED', value: CHART_TOP_N_PRESELECTED, description: 'Number of series pre-selected by default on the Partners/Performance charts.', consumers: ['PerformanceChart.tsx: PerformanceChart'] },
@@ -233,7 +261,7 @@ const FUNCTION_DESCRIPTIONS: Record<string, string> = {
   'TrackedPlayersPanel.tsx: TrackedPlayersPanel': 'History tab, Tracked players: when each was last checked, a page at a time.',
   'flagBadData.ts: flagBadData': 'Checks every session not checked yet and records why its scores cannot be trusted (se_data_code). Runs at the end of Build Results.',
   'pipelineScrape.ts: isEventTotal': 'Decides whether an imported VP / XIMP session is an event total, stored as s1_is_summary.',
-  'buildSteps.ts: buildResultsFromStaging': 'ts2_results → tpa_partners + tre_results — scores stored as staged, cut off at SCORE_LIMIT_MIN / SCORE_LIMIT_MAX, then flagBadData checks the new sessions.',
+  'buildSteps.ts: buildResultsFromStaging': 'wk_s2_results → tpa_partners + tre_results — scores stored as staged, cut off at SCORE_LIMIT_MIN / SCORE_LIMIT_MAX, then flagBadData checks the new sessions.',
   'BuildDataViewer.tsx: SessionsTab': 'Build Data Viewer tab showing raw tse_sessions rows, filterable by tournament group.',
   'stats.ts: rebuildPlayerStats': 'Full recompute of ta1_player_stats for every tournament group plus "all".',
   'stats.ts: rebuildPartnerStats': 'Full recompute of ta2_partner_stats for every tournament group plus "all".',

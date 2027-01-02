@@ -24,7 +24,7 @@ ChartJS.register(
   Legend
 )
 
-interface StackDataStructure {
+type StackDataStructure = {
   labels: string[]
   datasets: Datasets[]
 }

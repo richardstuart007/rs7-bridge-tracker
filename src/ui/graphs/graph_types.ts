@@ -1,4 +1,4 @@
-export interface Datasets {
+export type Datasets = {
   label: string
   data: (number | null)[]
   keys: number[]
@@ -11,7 +11,7 @@ export interface Datasets {
   tooltipData?: string[]
 }
 
-export interface GraphStructure {
+export type GraphStructure = {
   labels: string[]
   datasets: Datasets[]
 }

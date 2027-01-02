@@ -29,24 +29,22 @@ import { MyButton } from 'rs7-shared/MyButton'
 import MySelect from 'rs7-shared/MySelect'
 import { saveBackNav } from 'rs7-shared/useBackNav'
 import { isCountedResult } from '@/src/lib/isCountedResult'
-import { BACK_KEY, CHART_TOP_N_PRESELECTED, SCORING_TYPES, RECENT_FORM_SESSIONS, CHART_SMOOTHING_OPTIONS } from '@/src/lib/constants'
+import { BACK_KEY, CHART_TOP_N_PRESELECTED, SCORING_TYPES, RECENT_FORM_SESSIONS, CHART_SMOOTHING_OPTIONS, CHART_MAX_DATE_LABELS } from '@/src/lib/constants'
 
-interface ResultRow {
-  session_id:   number
-  date:         string
-  day_of_week:  string
-  percentage:   number | null
-  vp:           number | null
-  ximp:         number | null
-  score_type:      string
-  tournament:   string
-  partner_id:   number
-  partner_name: string
-  is_summary?:  boolean | null
-  se_data_code?: string | null
+type ResultRow = {
+  se_seid:        number
+  se_date:        string
+  se_day_of_week: string
+  re_score_value: number | null
+  se_score_type:  string
+  se_tournament:  string
+  plid2:          number
+  pl_name2:       string
+  se_is_summary?: boolean | null
+  se_data_code?:  string | null
 }
 
-interface Props {
+type Props = {
   results: ResultRow[]
   score_type: (typeof SCORING_TYPES)[number]
   showAllPartners?: boolean
@@ -98,25 +96,24 @@ export default function PerformanceChart({ results, score_type, showAllPartners 
 
   const sorted = useMemo(() =>
     [...results]
-      .filter(r => r.score_type === score_type && isCountedResult(r))
-      .sort((a, b) => (a.date < b.date ? -1 : 1))
+      .filter(r => r.se_score_type === score_type && isCountedResult(r))
+      .sort((a, b) => (a.se_date < b.se_date ? -1 : 1))
   , [results, score_type])
 
   //--------------------------------------------------------------------------------------------
-  //  valueOf — the numeric score for a row under the current `scoring` (vp / ximp / percentage)
+  //  valueOf — a row's score as a number, whatever its scoring type
   //--------------------------------------------------------------------------------------------
   function valueOf(r: ResultRow): number {
-    return score_type === 'VP'   ? parseFloat(String(r.vp   ?? 0)) :
-           score_type === 'XIMP' ? parseFloat(String(r.ximp ?? 0)) :
-           parseFloat(String(r.percentage))
+    const value = parseFloat(String(r.re_score_value ?? 0))
+    return value
   }
 
   const { partnerOrder, partnerMeta } = useMemo(() => {
     const groups = new Map<number, { name: string; vals: number[] }>()
     sorted.forEach(r => {
-      const g = groups.get(r.partner_id) ?? { name: r.partner_name, vals: [] }
+      const g = groups.get(r.plid2) ?? { name: r.pl_name2, vals: [] }
       g.vals.push(valueOf(r))
-      groups.set(r.partner_id, g)
+      groups.set(r.plid2, g)
     })
     const order = [...groups.keys()].sort((a, b) => {
       const va = groups.get(a)!.vals, vb = groups.get(b)!.vals
@@ -147,26 +144,26 @@ export default function PerformanceChart({ results, score_type, showAllPartners 
 
   const graphData: GraphStructure = useMemo(() => {
     if (sorted.length === 0 || (selectedIds.size === 0 && !allLineOn)) return { labels: [], datasets: [] }
-    const sessionIndex = new Map(sorted.map((r, i) => [r.session_id, i]))
-    const labels = sorted.map(r => fmtDate(r.date))
+    const sessionIndex = new Map(sorted.map((r, i) => [r.se_seid, i]))
+    const labels = sorted.map(r => fmtDate(r.se_date))
     const datasets: Datasets[] = partnerOrder
       .filter(id => selectedIds.has(id))
-      .map(partnerId => {
-        const meta = partnerMeta.get(partnerId)!
-        const rows = sorted.filter(r => r.partner_id === partnerId)
+      .map(plid2 => {
+        const meta = partnerMeta.get(plid2)!
+        const rows = sorted.filter(r => r.plid2 === plid2)
         const raw  = rows.map(valueOf)
         const vals = smoothing > 0 ? rollingAvg(raw, smoothing) : raw
         const data: (number | null)[] = Array(sorted.length).fill(null)
         const keys: number[]          = Array(sorted.length).fill(0)
         const tips: string[]          = Array(sorted.length).fill('')
         rows.forEach((r, i) => {
-          const slot = sessionIndex.get(r.session_id)
+          const slot = sessionIndex.get(r.se_seid)
           if (slot === undefined) return
           data[slot] = vals[i]
-          keys[slot] = r.session_id
+          keys[slot] = r.se_seid
           tips[slot] = smoothing > 0
-            ? `${r.date.slice(0, 10)} · ${r.day_of_week} · actual: ${raw[i].toFixed(dp)}${unit}`
-            : `${r.date.slice(0, 10)} · ${r.day_of_week}`
+            ? `${r.se_date.slice(0, 10)} · ${r.se_day_of_week} · actual: ${raw[i].toFixed(dp)}${unit}`
+            : `${r.se_date.slice(0, 10)} · ${r.se_day_of_week}`
         })
         return {
           label: `${meta.name} →`,
@@ -184,12 +181,12 @@ export default function PerformanceChart({ results, score_type, showAllPartners 
       datasets.push({
         label: 'All partners',
         data: vals,
-        keys: sorted.map(r => r.session_id),
+        keys: sorted.map(r => r.se_seid),
         keyType: 'seid',
         borderColor: ALL_PARTNERS_COLOR, borderWidth: ALL_PARTNERS_WIDTH, tension: 0.2,
         tooltipData: sorted.map((r, i) => smoothing > 0
-          ? `${r.date.slice(0, 10)} · ${r.day_of_week} · ${r.partner_name} · actual: ${raw[i].toFixed(dp)}${unit}`
-          : `${r.date.slice(0, 10)} · ${r.day_of_week} · ${r.partner_name}`),
+          ? `${r.se_date.slice(0, 10)} · ${r.se_day_of_week} · ${r.pl_name2} · actual: ${raw[i].toFixed(dp)}${unit}`
+          : `${r.se_date.slice(0, 10)} · ${r.se_day_of_week} · ${r.pl_name2}`),
       })
     }
     const graph = { labels, datasets }
@@ -272,7 +269,7 @@ export default function PerformanceChart({ results, score_type, showAllPartners 
           <MyLineChart
             LineGraphData={graphData}
             GridDisplayY={true}
-            xMaxTicksLimit={24}
+            xMaxTicksLimit={CHART_MAX_DATE_LABELS}
             onPointClick={key => {
               saveBackNav(BACK_KEY)
               router.push(`/session/${key}`)

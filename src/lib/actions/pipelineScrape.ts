@@ -28,7 +28,9 @@ import {
   SWISS_AVERAGE_TOLERANCE,
   UNKNOWN_SCORE_TYPE,
   NZB_SEARCH_ROW_CAP,
-  NO_CLUB_NZB
+  NO_CLUB_NZB,
+  PIPELINE_STEPS,
+  AKBC_IMPORT_STEP_NAME
 } from '@/src/lib/constants'
 
 //----------------------------------------------------------------------------------
@@ -48,7 +50,7 @@ function parseScore(raw: string): { value: number; type: 'PCT' | 'VP' | 'XIMP' |
   //
   //  Suffix isn't a recognized score type — still capture the numeric value under a sentinel
   //  type instead of silently dropping the row, so the session survives into
-  //  ts1_sessions/tse_sessions as visible, queryable "known bad/unhandled data" rather than
+  //  wk_s1_sessions/tse_sessions as visible, queryable "known bad/unhandled data" rather than
   //  vanishing with no trace of what it was
   //
   const unrecognised = trimmed.match(/^(-?[\d.]+)\s*\S+$/)
@@ -209,7 +211,7 @@ async function getOrCreatePlayer(rawName: string): Promise<{ plid: number; creat
 
 //----------------------------------------------------------------------------------
 //  batchCheckMissing — excludes a run_id already in tse_sessions (built) OR
-//  ts1_sessions (scraped but not yet built), so a session already captured by a
+//  wk_s1_sessions (scraped but not yet built), so a session already captured by a
 //  previous run is never re-fetched from nzbridge.co.nz again, regardless of which
 //  scrape step found it or whether Build Sessions has run yet
 //----------------------------------------------------------------------------------
@@ -220,7 +222,7 @@ async function batchCheckMissing(runIds: number[]): Promise<number[]> {
     table: 'tse_sessions',
     query: `SELECT se_run_id AS run_id FROM tse_sessions WHERE se_run_id = ANY($1)
             UNION
-            SELECT s1_run_id AS run_id FROM ts1_sessions WHERE s1_run_id = ANY($1)`,
+            SELECT s1_run_id AS run_id FROM wk_s1_sessions WHERE s1_run_id = ANY($1)`,
     params: [runIds] as unknown as (string | number | boolean | null)[],
     skipCache: true
   })
@@ -258,8 +260,8 @@ export async function getStoredRunIds(runIds: number[]): Promise<number[]> {
 
 //----------------------------------------------------------------------------------
 //  persistSessionsFromPage — for every run_id in a parsed results page, upserts its
-//  ts1_sessions header + inserts every ts2_results pair row (creating players as
-//  needed), and deletes the ts1_sessions header again for any run_id that yielded no
+//  wk_s1_sessions header + inserts every wk_s2_results pair row (creating players as
+//  needed), and deletes the wk_s1_sessions header again for any run_id that yielded no
 //  valid pairs. Shared by the AKBC day-search scrape (many run_ids per page) and the
 //  tracked per-run_id scrape (one). `toDate` (ISO YYYY-MM-DD) skips a session dated
 //  after the cap without any write (ISO strings compare lexicographically).
@@ -289,7 +291,7 @@ async function persistSessionsFromPage(rowsByRunId: Map<number, ParsedRow[]>, to
       const s1_is_summary = isEventTotal(rows, headerRow.score_type)
       const upsertTs1Result = await table_upsert({
         caller: 'pipelineScrape/upsert-ts1',
-        table: 'ts1_sessions',
+        table: 'wk_s1_sessions',
         conflictColumns: ['s1_run_id'],
         columnValuePairs: [
           { column: 's1_run_id',     value: run_id },
@@ -304,7 +306,7 @@ async function persistSessionsFromPage(rowsByRunId: Map<number, ParsedRow[]>, to
         ]
       })
       if (!upsertTs1Result.ok) {
-        write_logging({ lg_functionname: 'persistSessionsFromPage', lg_caller: 'pipelineScrape/upsert-ts1', lg_msg: `Failed to upsert ts1_sessions for run_id ${run_id}: ` + upsertTs1Result.error, lg_severity: 'E' })
+        write_logging({ lg_functionname: 'persistSessionsFromPage', lg_caller: 'pipelineScrape/upsert-ts1', lg_msg: `Failed to upsert wk_s1_sessions for run_id ${run_id}: ` + upsertTs1Result.error, lg_severity: 'E' })
       }
     }
 
@@ -323,7 +325,7 @@ async function persistSessionsFromPage(rowsByRunId: Map<number, ParsedRow[]>, to
         if (b.created) players_created++
         const insertTs2Result = await table_write({
           caller: 'pipelineScrape/insert-ts2',
-          table: 'ts2_results',
+          table: 'wk_s2_results',
           conflictColumn: 's2_run_id, s2_plid1, s2_plid2',
           columnValuePairs: [
             { column: 's2_run_id',      value: run_id },
@@ -333,7 +335,7 @@ async function persistSessionsFromPage(rowsByRunId: Map<number, ParsedRow[]>, to
           ]
         })
         if (!insertTs2Result.ok) {
-          write_logging({ lg_functionname: 'persistSessionsFromPage', lg_caller: 'pipelineScrape/insert-ts2', lg_msg: `Failed to insert ts2_results for run_id ${run_id}: ` + insertTs2Result.error, lg_severity: 'E' })
+          write_logging({ lg_functionname: 'persistSessionsFromPage', lg_caller: 'pipelineScrape/insert-ts2', lg_msg: `Failed to insert wk_s2_results for run_id ${run_id}: ` + insertTs2Result.error, lg_severity: 'E' })
         }
         pairs++
       }
@@ -342,18 +344,18 @@ async function persistSessionsFromPage(rowsByRunId: Map<number, ParsedRow[]>, to
     if (pairs === 0 && headerRow) {
       //
       //  This run_id's page had no valid pair rows (e.g. the website shows the session
-      //  with no player data) — remove its ts1_sessions header so it never reaches Build
+      //  with no player data) — remove its wk_s1_sessions header so it never reaches Build
       //  Sessions with nothing for Build Results to ever fill in
       //
       const deleteEmptyResult = await table_query({
         caller: 'pipelineScrape/delete-empty-ts1',
-        table: 'ts1_sessions',
-        query: `DELETE FROM ts1_sessions WHERE s1_run_id = $1`,
+        table: 'wk_s1_sessions',
+        query: `DELETE FROM wk_s1_sessions WHERE s1_run_id = $1`,
         params: [run_id],
         isupdate: true
       })
       if (!deleteEmptyResult.ok) {
-        write_logging({ lg_functionname: 'persistSessionsFromPage', lg_caller: 'pipelineScrape/delete-empty-ts1', lg_msg: `Failed to delete empty ts1_sessions header for run_id ${run_id}: ` + deleteEmptyResult.error, lg_severity: 'E' })
+        write_logging({ lg_functionname: 'persistSessionsFromPage', lg_caller: 'pipelineScrape/delete-empty-ts1', lg_msg: `Failed to delete empty wk_s1_sessions header for run_id ${run_id}: ` + deleteEmptyResult.error, lg_severity: 'E' })
       }
       await trace('persistSessionsFromPage', `run_id ${run_id} (${sessionDate ?? '?'}) had no pairs — ts1 header removed`)
     } else {
@@ -454,11 +456,11 @@ export async function getAkbcDays(): Promise<AkbcDay[]> {
     caller: 'pipelineScrape/akbc-days',
     table: 'tse_sessions',
     query: `WITH imports AS (
-              SELECT SUBSTRING(pip_step_name FROM '^Import AKBC (\\d{4}-\\d{2}-\\d{2})')::date AS import_from,
+              SELECT SUBSTRING(pip_step_name FROM '^${AKBC_IMPORT_STEP_NAME} (\\d{4}-\\d{2}-\\d{2})')::date AS import_from,
                      SUBSTRING(pip_step_name FROM '(\\d{4}-\\d{2}-\\d{2})$')::date AS import_to,
                      pip_created
               FROM tpip_pipelinelog
-              WHERE pip_step = 1 AND pip_step_name LIKE 'Import AKBC %'
+              WHERE pip_step = ${PIPELINE_STEPS.akbc} AND pip_step_name LIKE '${AKBC_IMPORT_STEP_NAME} %'
             )
             SELECT day::date::text AS day, TO_CHAR(day, 'Dy') AS day_of_week,
                    (SELECT COUNT(se_seid)::int FROM tse_sessions WHERE se_date = day::date AND se_club_nzb = $1) AS sessions,
@@ -483,10 +485,10 @@ export async function getAkbcDays(): Promise<AkbcDay[]> {
 //----------------------------------------------------------------------------------
 export async function logAkbcDaySearched(day: string): Promise<void> {
   const run_id = await resolvePipRunId(false)
-  const batch = await nextPipBatch(run_id, 1)
+  const batch = await nextPipBatch(run_id, PIPELINE_STEPS.akbc)
   await logPipelineStep({
-    run_id, step: 1, batch, step_name: `Import AKBC ${day}–${day}`,
-    input_table: 'ts2_results', input_recs: 0,
+    run_id, step: PIPELINE_STEPS.akbc, batch, step_name: `${AKBC_IMPORT_STEP_NAME} ${day}–${day}`,
+    input_table: 'wk_s2_results', input_recs: 0,
     output_table: 'tre_results', output_recs: 0,
     duration_ms: 0
   })
@@ -495,7 +497,7 @@ export async function logAkbcDaySearched(day: string): Promise<void> {
 //----------------------------------------------------------------------------------
 //  importAkbcPage — the AKBC and tracked bookmarks' import: takes the HTML of an
 //  AKBC club/date search page saved from a browser (nzbridge's Cloudflare check blocks
-//  server fetches) and writes ts1_sessions + ts2_results for every session on it via
+//  server fetches) and writes wk_s1_sessions + wk_s2_results for every session on it via
 //  the same parsePage + persistSessionsFromPage. Caller builds for from_date–to_date.
 //  Params:
 //    html — the saved page's full HTML text
@@ -504,7 +506,7 @@ export async function logAkbcDaySearched(day: string): Promise<void> {
 //    run_ids             — sessions found on the page
 //    stored              — of those, sessions skipped because they are already stored
 //                          (AKBC day pages only, getStoredRunIds)
-//    pairs_total         — ts2_results rows written
+//    pairs_total         — wk_s2_results rows written
 //    players_created     — new tpl_players rows
 //    message             — why nothing was imported (Cloudflare page / no sessions / row
 //                          cap reached), else null
@@ -607,7 +609,7 @@ export async function getTrackedPlayers(): Promise<{ pl_plid: number; pl_name: s
 //    html — the player's online-points page
 //  Returns:
 //    on_page — run_ids found on the page
-//    missing — those not already in tse_sessions / ts1_sessions
+//    missing — those not already in tse_sessions / wk_s1_sessions
 //----------------------------------------------------------------------------------
 export async function findMissingTrackedRunIds(html: string): Promise<{ on_page: number; missing: number[] }> {
   const { runIds } = extractRunIds(html)
@@ -638,7 +640,7 @@ export async function checkTrackedPlayerPage(plid: number, html: string, batch: 
   await savePlayerDetails(player, html)
   await trace('checkTrackedPlayerPage', `${player.pl_name} — ${on_page} run_ids on page, ${missing.length} missing`)
   await logPipelineStep({
-    run_id, step: 2, batch, sub_sub,
+    run_id, step: PIPELINE_STEPS.tracked, batch, sub_sub,
     step_name: trackedPlayerStepName(player.pl_name, on_page, missing.length), output_recs: missing.length,
     duration_ms: Date.now() - t0
   })

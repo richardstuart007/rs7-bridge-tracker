@@ -16,7 +16,7 @@ import { Geist, Geist_Mono } from 'next/font/google'
 import './globals.css'
 import { NuqsAdapter } from 'rs7-shared/NuqsAdapter'
 import { DevLayoutHeader } from 'rs7-shared/DevLayoutHeader'
-import { APP_TITLE } from '@/src/lib/constants'
+import { APP_TITLE, IS_DEV } from '@/src/lib/constants'
 
 const geistSans = Geist({
   variable: '--font-geist-sans',
@@ -39,7 +39,6 @@ export default function RootLayout({
   children: React.ReactNode
 }>) {
   const DB_LOCATION = process.env.POSTGRES_DATABASE_LOCATION ?? 'unknown'
-  const IS_DEV = process.env.NEXT_PUBLIC_APPENV_ISDEV === 'true'
   return (
     <html
       lang='en'

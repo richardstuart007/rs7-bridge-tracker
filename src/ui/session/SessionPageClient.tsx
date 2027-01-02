@@ -9,7 +9,7 @@
 //    each pair's place. The names link to the player pages; "Pair ›" opens the partnership.
 //
 //    Parameters:
-//      sessionId — the se_seid to display
+//      seid — the se_seid to display
 //
 //  2) NOTES
 //    ?plid=<pl_plid> (added by the Player History and partnership links) highlights the row
@@ -37,8 +37,9 @@ import { formatScoreValue } from '@/src/ui/shared/ScoreTypeSelects'
 import { formatSessionDate } from '@/src/lib/formatSessionDate'
 import { BadDataBadge } from '@/src/ui/shared/BadDataBadge'
 import { BACK_KEY, ROWS_PER_PAGE } from '@/src/lib/constants'
+import { nzbSessionUrl } from '@/src/lib/nzbSessionUrl'
 
-interface SessionRow {
+type SessionRow = {
   se_seid: number
   se_date: string
   se_day_of_week: string
@@ -51,18 +52,18 @@ interface SessionRow {
   cl_club: string | null
 }
 
-interface ResultRow {
+type ResultRow = {
   re_score_value: number | null
-  plid: number
-  pl_name: string
-  pl_player_nzb: number
-  partner_plid: number
-  partner_name: string
-  partner_player_nzb: number
+  plid1: number
+  pl_name1: string
+  pl_player_nzb1: number
+  plid2: number
+  pl_name2: string
+  pl_player_nzb2: number
   place: number   // RANK in the session, ties shared
 }
 
-export default function SessionPageClient({ sessionId }: { sessionId: number }) {
+export default function SessionPageClient({ seid }: { seid: number }) {
   const searchParams = useSearchParams()
   const plidParam = searchParams.get('plid')
   const highlightPlid = plidParam ? parseInt(plidParam, 10) : null
@@ -76,7 +77,7 @@ export default function SessionPageClient({ sessionId }: { sessionId: number }) 
   const backPath = useBackNav(BACK_KEY)
 
   useEffect(() => {
-    if (isNaN(sessionId)) {
+    if (isNaN(seid)) {
       setError('Invalid session ID')
       setLoading(false)
       return
@@ -91,13 +92,13 @@ export default function SessionPageClient({ sessionId }: { sessionId: number }) 
       setError(null)
       try {
         const [sessionData, roundRows, res] = await Promise.all([
-          getSessionById(sessionId),
-          getEventRounds(sessionId),
-          fetch(`/api/sessions/${sessionId}/results`)
+          getSessionById(seid),
+          getEventRounds(seid),
+          fetch(`/api/sessions/${seid}/results`)
         ])
 
         if (!sessionData) {
-          setError(`Session ${sessionId} not found`)
+          setError(`Session ${seid} not found`)
           return
         }
 
@@ -121,7 +122,7 @@ export default function SessionPageClient({ sessionId }: { sessionId: number }) 
     }
 
     load()
-  }, [sessionId])
+  }, [seid])
 
   if (loading) {
     return <div className='text-sm text-gray-500 py-8 text-center'>Loading…</div>
@@ -139,12 +140,12 @@ export default function SessionPageClient({ sessionId }: { sessionId: number }) 
   const showClub = !!session.cl_club
   const showTournament = !!session.se_tournament
   const scoreTypeClass = session.se_score_type === 'VP' ? 'text-purple-600 font-medium' : ''
-  const nzbridgeUrl = `https://www.nzbridge.co.nz/results.html?run_id=${session.se_run_id}`
+  const nzbridgeUrl = nzbSessionUrl(session.se_run_id)
   const plidQuery = highlightPlid !== null ? `?plid=${highlightPlid}` : ''
   //
   //  The event's rounds: numbered by run id, the summary last; nothing for a single session
   //
-  const roundLinks = buildRoundLinks(rounds, sessionId, plidQuery)
+  const roundLinks = buildRoundLinks(rounds, seid, plidQuery)
   const showRounds = roundLinks.length > 1
   const resultsHeading = `Results — ${results.length} pair${results.length !== 1 ? 's' : ''}`
   const hasResults = results.length > 0
@@ -154,11 +155,11 @@ export default function SessionPageClient({ sessionId }: { sessionId: number }) 
     .slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage)
     .map((r, i) => ({
       ...r,
-      key: `${r.plid}_${r.partner_plid}_${i}`,
+      key: `${r.plid1}_${r.plid2}_${i}`,
       rowClass: `border-b border-gray-100 ${highlightPlid !== null && isHighlighted(r, highlightPlid) ? 'bg-yellow-100' : 'hover:bg-gray-50'}`,
       scoreText: formatScoreValue(session.se_score_type, r.re_score_value),
-      playerNzbText: r.pl_player_nzb || '—',
-      partnerNzbText: r.partner_player_nzb || '—',
+      playerNzbText: r.pl_player_nzb1 || '—',
+      partnerNzbText: r.pl_player_nzb2 || '—',
     }))
 
   return (
@@ -218,22 +219,22 @@ export default function SessionPageClient({ sessionId }: { sessionId: number }) 
                 <tr key={r.key} className={r.rowClass}>
                   <td className='row-cell text-gray-500'>{r.place}</td>
                   <td className='row-cell'>
-                    <Link href={`/player/${r.plid}`} className='text-blue-600 hover:underline'
+                    <Link href={`/player/${r.plid1}`} className='text-blue-600 hover:underline'
                       onClick={() => saveBackNav(BACK_KEY)}>
-                      {r.pl_name}
+                      {r.pl_name1}
                     </Link>
                   </td>
                   <td className='row-cell text-xs text-gray-400'>{r.playerNzbText}</td>
                   <td className='row-cell'>
-                    <Link href={`/player/${r.partner_plid}`} className='text-blue-600 hover:underline'
+                    <Link href={`/player/${r.plid2}`} className='text-blue-600 hover:underline'
                       onClick={() => saveBackNav(BACK_KEY)}>
-                      {r.partner_name}
+                      {r.pl_name2}
                     </Link>
                   </td>
                   <td className='row-cell text-xs text-gray-400'>{r.partnerNzbText}</td>
                   <td className='row-cell text-right font-medium'>{r.scoreText}</td>
                   <td className='row-cell text-right'>
-                    <Link href={`/player/${r.plid}?partner=${r.partner_plid}`} className='text-xs text-blue-600 hover:underline'
+                    <Link href={`/player/${r.plid1}?partner=${r.plid2}`} className='text-xs text-blue-600 hover:underline'
                       onClick={() => saveBackNav(BACK_KEY)}>
                       Pair ›
                     </Link>
@@ -263,7 +264,7 @@ export default function SessionPageClient({ sessionId }: { sessionId: number }) 
 //  Returns: true when either player of the pair is that player
 //----------------------------------------------------------------------------------------------
 function isHighlighted(r: ResultRow, plid: number): boolean {
-  const match = r.plid === plid || r.partner_plid === plid
+  const match = r.plid1 === plid || r.plid2 === plid
   return match
 }
 

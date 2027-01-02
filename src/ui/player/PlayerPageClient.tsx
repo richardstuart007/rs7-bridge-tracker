@@ -11,7 +11,7 @@
 //    and restored on mount; the history filters are saved by useResultsHistoryFilters.
 //
 //    Parameters:
-//      playerId — the pl_plid to display
+//      plid — the pl_plid to display
 //
 //  3) CHANGE HISTORY
 //    2026-12-12 — club by number: the club filter holds cl_club_nzb and matches each row's
@@ -48,10 +48,10 @@ import { MyBackHomeNav } from 'rs7-shared/MyBackHomeNav'
 import { useBackNav } from 'rs7-shared/useBackNav'
 import {
   BACK_KEY, SCORING_TYPES, CONSISTENCY_LEVELS, CONSISTENCY_MIN_SESSIONS, SESSION_STORAGE_PREFIX, RECENT_FORM_SESSIONS,
-  PLAYER_SUMMARY_OPEN_STORAGE_KEY
+  PLAYER_SUMMARY_OPEN_STORAGE_KEY, TOURNAMENT_GROUPS, TOURNAMENT_GROUP_ALL
 } from '@/src/lib/constants'
 
-interface Player {
+type Player = {
   pl_plid:             number
   pl_player_nzb: number
   pl_name:             string
@@ -98,10 +98,10 @@ function loadPlayerSaved(id: number) {
   try { return JSON.parse(sessionStorage.getItem(playerStorageKey(id)) ?? 'null') } catch { return null }
 }
 
-export default function PlayerPageClient({ playerId }: { playerId: number }) {
+export default function PlayerPageClient({ plid }: { plid: number }) {
   const searchParams = useSearchParams()
   const partnerParam = searchParams.get('partner')
-  const filterPartnerId = partnerParam ? parseInt(partnerParam, 10) : null
+  const plid2 = partnerParam ? parseInt(partnerParam, 10) : null
   const restoredRef  = useRef(false)
 
   const backPath = useBackNav(BACK_KEY)
@@ -126,39 +126,39 @@ export default function PlayerPageClient({ playerId }: { playerId: number }) {
   //
   //  The history table's filters: one saved state per player, and one per partnership
   //
-  const historyKey = filterPartnerId !== null
-    ? `${SESSION_STORAGE_PREFIX}pair_history_${playerId}_${filterPartnerId}`
-    : `${SESSION_STORAGE_PREFIX}player_history_${playerId}`
+  const historyKey = plid2 !== null
+    ? `${SESSION_STORAGE_PREFIX}pair_history_${plid}_${plid2}`
+    : `${SESSION_STORAGE_PREFIX}player_history_${plid}`
   const history = useResultsHistoryFilters(results, historyKey)
 
   // ── Restore from sessionStorage on mount (does NOT set restoredRef) ──
   useEffect(() => {
-    const s = loadPlayerSaved(playerId)
+    const s = loadPlayerSaved(plid)
     if (s) {
       if (s.activeTab === 'stats' || s.activeTab === 'history' || s.activeTab === 'partners') setActiveTab(s.activeTab)
       if (s.historyView === 'data' || s.historyView === 'graph') setHistoryView(s.historyView)
       if (s.score_type)       setScore_type(s.score_type as (typeof SCORING_TYPES)[number])
       if (s.stats_score_type) setStats_score_type(s.stats_score_type as (typeof SCORING_TYPES)[number])
     }
-  }, [playerId])
+  }, [plid])
 
   // ── Save to sessionStorage on every change (guarded until after restore) ──
   useEffect(() => {
     if (!restoredRef.current) return
     try {
-      sessionStorage.setItem(playerStorageKey(playerId), JSON.stringify({
+      sessionStorage.setItem(playerStorageKey(plid), JSON.stringify({
         activeTab, historyView, score_type, stats_score_type,
       }))
     } catch {}
-  }, [playerId, activeTab, historyView, score_type, stats_score_type])
+  }, [plid, activeTab, historyView, score_type, stats_score_type])
 
   // ── Mark restoration complete (declared after save so save is blocked on first render) ──
   useEffect(() => {
     restoredRef.current = true
-  }, [playerId])
+  }, [plid])
 
   useEffect(() => {
-    if (isNaN(playerId)) { setError('Invalid player ID'); setLoading(false); return }
+    if (isNaN(plid)) { setError('Invalid player ID'); setLoading(false); return }
     setLoading(true); setResults([])
     //------------------------------------------------------------------------------------------
     //  load — fetches the player row, their results, all-group stats and (in partner mode) the
@@ -166,16 +166,16 @@ export default function PlayerPageClient({ playerId }: { playerId: number }) {
     //------------------------------------------------------------------------------------------
     async function load() {
       try {
-        const url = filterPartnerId
-          ? `/api/players/${playerId}/results?partner_id=${filterPartnerId}`
-          : `/api/players/${playerId}/results`
+        const url = plid2
+          ? `/api/players/${plid}/results?plid2=${plid2}`
+          : `/api/players/${plid}/results`
         const [playerData, resultsRes, statsRow, allStats] = await Promise.all([
-          getPlayerById(playerId),
+          getPlayerById(plid),
           fetch(url),
-          filterPartnerId ? getPartnerStats(playerId, filterPartnerId) : Promise.resolve(null),
-          getPlayerAllGroupStats(playerId)
+          plid2 ? getPartnerStats(plid, plid2) : Promise.resolve(null),
+          getPlayerAllGroupStats(plid)
         ])
-        if (!playerData) { setError(`Player ${playerId} not found`); return }
+        if (!playerData) { setError(`Player ${plid} not found`); return }
         setPlayer(playerData as Player)
         if (statsRow?.length) setPartnerStats(statsRow)
         if (allStats?.length) setPlayerStats(allStats)
@@ -184,7 +184,7 @@ export default function PlayerPageClient({ playerId }: { playerId: number }) {
       finally { setLoading(false) }
     }
     load()
-  }, [playerId, filterPartnerId])
+  }, [plid, plid2])
 
   if (loading) return <div className='text-sm text-gray-500 py-8 text-center'>Loading…</div>
   if (error)   return <div className='rounded bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700'>{error}</div>
@@ -194,8 +194,8 @@ export default function PlayerPageClient({ playerId }: { playerId: number }) {
   const hasResults = results.length > 0
 
   // ── Partnership mode ──────────────────────────────────────────────────────
-  if (filterPartnerId !== null) {
-    const partnerName = results[0]?.partner_name ?? `Player ${filterPartnerId}`
+  if (plid2 !== null) {
+    const partnerName = results[0]?.pl_name2 ?? `Player ${plid2}`
     //
     //  Until the user picks a scoring type, chart the one this pair plays most
     //
@@ -235,7 +235,7 @@ export default function PlayerPageClient({ playerId }: { playerId: number }) {
                     <ExportAllButton player={player} results={results} fileName={pairFileName} />
                   </div>
                 </div>
-                {showPairData && <ResultsHistoryTable history={history} playerId={playerId} showPartner={false} />}
+                {showPairData && <ResultsHistoryTable history={history} plid={plid} showPartner={false} />}
                 {showPairGraph && (
                   <>
                     <div className='flex items-center gap-2 mb-3'>
@@ -320,7 +320,7 @@ export default function PlayerPageClient({ playerId }: { playerId: number }) {
               <PerformanceChart results={history.filteredRows} score_type={score_type} showAllPartners />
             </>
           )}
-          {hasResults && showHistoryData && <ResultsHistoryTable history={history} playerId={playerId} showPartner />}
+          {hasResults && showHistoryData && <ResultsHistoryTable history={history} plid={plid} showPartner />}
         </div>
       )}
 
@@ -329,7 +329,7 @@ export default function PlayerPageClient({ playerId }: { playerId: number }) {
         <div className='rounded border border-gray-200 p-4'>
           {!hasResults
             ? <div className='text-sm text-gray-400 py-4 text-center'>No results recorded yet</div>
-            : <PartnersTable results={results} playerId={playerId} />}
+            : <PartnersTable results={results} plid={plid} />}
         </div>
       )}
 
@@ -345,7 +345,7 @@ export default function PlayerPageClient({ playerId }: { playerId: number }) {
           {playerStats.length > 0 && (() => {
             const byGrp: Record<string, Record<string, (typeof playerStats)[number]>> = {}
             playerStats.forEach(r => { (byGrp[r.a1_group] ??= {})[r.a1_score_type] = r })
-            const grps = (['A', 'B', 'C', 'all'] as const).filter(g => byGrp[g])
+            const grps = [...TOURNAMENT_GROUPS, TOURNAMENT_GROUP_ALL].filter(g => byGrp[g])
             //------------------------------------------------------------------------------------
             //  consistencyLabel — the CONSISTENCY_LEVELS band a pct_rank falls into (first
             //  whose `max` it is under), or null when pct_rank is null
@@ -377,7 +377,7 @@ export default function PlayerPageClient({ playerId }: { playerId: number }) {
                       const label = consistencyLabel(r?.a1_pct_rank ?? null)
                       return (
                         <tr key={g}>
-                          <td className='text-center text-gray-600 row-cell px-4'>{g === 'all' ? 'All' : g}</td>
+                          <td className='text-center text-gray-600 row-cell px-4'>{g === TOURNAMENT_GROUP_ALL ? 'All' : g}</td>
                           <td className='text-right font-medium text-gray-700 row-cell px-4'>
                             {sessions > 0 ? formatScoreValue(stats_score_type, r.a1_score_avg) : '—'}
                           </td>
@@ -417,8 +417,8 @@ export default function PlayerPageClient({ playerId }: { playerId: number }) {
 function recentFormLines(results: ResultRow[]): string[] {
   const lines = SCORING_TYPES.flatMap(score_type => {
     const played = results
-      .filter(r => r.score_type === score_type && isCountedResult(r))
-      .sort((a, b) => (a.date !== b.date ? (a.date > b.date ? -1 : 1) : b.run_id - a.run_id))
+      .filter(r => r.se_score_type === score_type && isCountedResult(r))
+      .sort((a, b) => (a.se_date !== b.se_date ? (a.se_date > b.se_date ? -1 : 1) : b.se_run_id - a.se_run_id))
     if (played.length === 0) return []
     const values = played.map(resultScoreValue)
     const recent = values.slice(0, RECENT_FORM_SESSIONS)

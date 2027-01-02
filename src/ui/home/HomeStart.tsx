@@ -36,7 +36,7 @@ type MyPlayerRow = {
   pl_grade: string
   cl_club: string | null
   a1_sessions: number
-  a1_avg_pct: number
+  a1_score_avg: number
 }
 
 type PanelRow = {

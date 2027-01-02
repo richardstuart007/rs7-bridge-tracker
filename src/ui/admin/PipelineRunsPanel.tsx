@@ -20,6 +20,7 @@ import { getPipelineRunsPaged, getPipelineRunPlayers } from '@/src/lib/actions/p
 import type { PipelineStatus } from '@/src/lib/actions/pipelineLog'
 import { ROWS_PER_PAGE } from '@/src/lib/constants'
 import { formatPipDate, PIPELINE_STEP_LABELS } from '@/src/ui/admin/pipelineFormat'
+import { PIPELINE_STEPS } from '@/src/lib/constants'
 
 export default function PipelineRunsPanel({ refreshKey }: { refreshKey: number }) {
   const [rows, setRows] = useState<PipelineStatus[]>([])
@@ -83,7 +84,7 @@ export default function PipelineRunsPanel({ refreshKey }: { refreshKey: number }
     const players = playersByJob[r.pip_pipid]
     const job = {
       ...jobCells(r), row: r,
-      canOpen: r.pip_step === 2,
+      canOpen: r.pip_step === PIPELINE_STEPS.tracked,
       icon: players ? '▼' : '▶',
       players: (players ?? []).map(jobCells),
       noPlayers: players !== undefined && players.length === 0

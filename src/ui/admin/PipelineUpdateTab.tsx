@@ -41,10 +41,10 @@ import { resolvePipRunId, getPipelineRunStatus, type PipelineStatus } from '@/sr
 import { getPipelineMaxDates, getAkbcDays } from '@/src/lib/actions/pipelineScrape'
 import { getTrackedChecks } from '@/src/lib/actions/pipelineHistory'
 import { akbcDaysToSearch } from '@/src/lib/akbcDaysToSearch'
-import { NZB_ORIGIN } from '@/src/lib/constants'
+import { NZB_ORIGIN, PIPELINE_STEPS } from '@/src/lib/constants'
 import { UPDATE_STEPS } from '@/src/ui/admin/pipelineHelp'
 import { PIPELINE_BUTTON_CLASS } from '@/src/ui/admin/pipelineButtons'
-import { formatPipDate, START_STEP } from '@/src/ui/admin/pipelineFormat'
+import { formatPipDate } from '@/src/ui/admin/pipelineFormat'
 
 export type FinishStep = { step: number; label: string; active: boolean; error: string | null }
 
@@ -81,7 +81,7 @@ export default function PipelineUpdateTab({
     try {
       const [maxDates, days, checks, run_id] = await Promise.all([getPipelineMaxDates(), getAkbcDays(), getTrackedChecks(), resolvePipRunId(false)])
       const runs = await getPipelineRunStatus(run_id)
-      const startRow = runs.find(r => r.pip_step === START_STEP)
+      const startRow = runs.find(r => r.pip_step === PIPELINE_STEPS.start)
       const startTime = startRow ? new Date(startRow.pip_created).getTime() : 0
       const notChecked = checks.filter(c => c.pip_created === null || new Date(c.pip_created).getTime() < startTime)
       const akbc = { updated: latestDay(days.map(d => d.searched)), latestSession: maxDates.akbc ?? '—', remaining: akbcDaysToSearch(days).length }
@@ -96,7 +96,7 @@ export default function PipelineUpdateTab({
   const runs = figures?.runs ?? []
   const startLabel = starting ? 'Running…' : 'Start Run'
   const runAllLabel = runningAll ? 'Running…' : 'Run All'
-  const startRow = runs.find(r => r.pip_step === START_STEP)
+  const startRow = runs.find(r => r.pip_step === PIPELINE_STEPS.start)
   const startText = startRow ? `Current run: ${startRow.pip_run_id}, started ${formatPipDate(startRow.pip_created)}` : ''
   const isTrackedCutOff = isLastTrackedClickOpen(runs)
   const finishRows = finishSteps.map(s => {
@@ -213,7 +213,7 @@ function latestDay(values: (string | null)[]): string {
 //  Returns: true when it is still running or was cut off; false when finished or none
 //----------------------------------------------------------------------------------
 function isLastTrackedClickOpen(runs: PipelineStatus[]): boolean {
-  const trackedRuns = runs.filter(r => r.pip_step === 2)
+  const trackedRuns = runs.filter(r => r.pip_step === PIPELINE_STEPS.tracked)
   if (trackedRuns.length === 0) return false
   const lastBatch = Math.max(...trackedRuns.map(r => r.pip_batch))
   const hasTotals = trackedRuns.some(r => r.pip_batch === lastBatch && r.pip_sub_sub === null)

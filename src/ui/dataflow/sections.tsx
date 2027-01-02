@@ -41,7 +41,7 @@ function NzbridgeSection() {
       <h4 className={H4}>Consumers</h4>
       <h5 className={H5}>Scrape AKBC / Scrape Tracked Players</h5>
       <p className={P}>
-        <Code>pipelineScrape.ts</Code>&apos;s <Code>importAkbcPage</Code> — takes the pages the two nzbridge bookmarks send, and feeds <Code>ts1_sessions</Code> + <Code>ts2_results</Code>.
+        <Code>pipelineScrape.ts</Code>&apos;s <Code>importAkbcPage</Code> — takes the pages the two nzbridge bookmarks send, and feeds <Code>wk_s1_sessions</Code> + <Code>wk_s2_results</Code>.
       </p>
     </div>
   )
@@ -67,19 +67,19 @@ function Ts1SessionsSection() {
       <h5 className={H5}>Summary</h5>
       <p className={P}>
         Written by whichever scrape step finds a run_id not already present in <Code>tse_sessions</Code> or{' '}
-        <Code>ts1_sessions</Code>. Scrape AKBC truncates this table first (start of a new coordinated run);
+        <Code>wk_s1_sessions</Code>. Scrape AKBC truncates this table first (start of a new coordinated run);
         Scrape Tracked Players adds to whatever&apos;s already staged, never truncating.
       </p>
       <h5 className={H5}>Details</h5>
       <ol className={OL}>
-        <li>Discover - club-by-date search or a tracked player&apos;s full history; <Code>batchCheckMissing</Code> excludes any run_id already in <Code>tse_sessions</Code> or <Code>ts1_sessions</Code></li>
+        <li>Discover - club-by-date search or a tracked player&apos;s full history; <Code>batchCheckMissing</Code> excludes any run_id already in <Code>tse_sessions</Code> or <Code>wk_s1_sessions</Code></li>
         <li>Fetch results page - parse the header row (date, club, event name, score type, tournament code)</li>
         <li>Upsert - one row per run_id (<Code>ON CONFLICT (s1_run_id)</Code>)</li>
         <li>Empty-result cleanup - a run_id whose results page yields zero valid pair rows has its header row deleted immediately, so it never reaches Build Sessions with nothing for Build Results to ever fill in</li>
       </ol>
 
       <h4 className={H4}>Output</h4>
-      <p className={P}><Code>ts1_sessions</Code> itself.</p>
+      <p className={P}><Code>wk_s1_sessions</Code> itself.</p>
 
       <h4 className={H4}>Consumers</h4>
       <h5 className={H5}>Build Sessions</h5>
@@ -88,7 +88,7 @@ function Ts1SessionsSection() {
       <h4 className={H4}>Rules/gotchas</h4>
       <ul className={UL}>
         <li>Fully truncated by Scrape AKBC on every run (not incremental); Scrape Tracked Players never truncates it.</li>
-        <li>A session already captured by a <em>previous</em> run — via either scrape step — is never re-fetched, since <Code>batchCheckMissing</Code> checks both <Code>tse_sessions</Code> and <Code>ts1_sessions</Code> together.</li>
+        <li>A session already captured by a <em>previous</em> run — via either scrape step — is never re-fetched, since <Code>batchCheckMissing</Code> checks both <Code>tse_sessions</Code> and <Code>wk_s1_sessions</Code> together.</li>
       </ul>
     </div>
   )
@@ -107,12 +107,12 @@ function Ts2ResultsSection() {
       </p>
 
       <h4 className={H4}>Input</h4>
-      <p className={P}>nzbridge.co.nz, same scrape steps as <Code>ts1_sessions</Code>.</p>
+      <p className={P}>nzbridge.co.nz, same scrape steps as <Code>wk_s1_sessions</Code>.</p>
 
       <h4 className={H4}>Processing</h4>
       <h5 className={H5}>Summary</h5>
       <p className={P}>
-        Written alongside <Code>ts1_sessions</Code> for the same run_id — one row per pair (two rows for a
+        Written alongside <Code>wk_s1_sessions</Code> for the same run_id — one row per pair (two rows for a
         4-player teams event), creating any new player by name as needed.
       </p>
       <h5 className={H5}>Details</h5>
@@ -124,12 +124,12 @@ function Ts2ResultsSection() {
       </ol>
 
       <h4 className={H4}>Output</h4>
-      <p className={P}><Code>ts2_results</Code> itself; <Code>tpl_players</Code> new player rows created on demand.</p>
+      <p className={P}><Code>wk_s2_results</Code> itself; <Code>tpl_players</Code> new player rows created on demand.</p>
 
       <h4 className={H4}>Consumers</h4>
       <h5 className={H5}>Build Results</h5>
       <p className={P}>
-        Joined to <Code>tse_sessions</Code>/<Code>ts1_sessions</Code> for date/scoring context; feeds{' '}
+        Joined to <Code>tse_sessions</Code>/<Code>wk_s1_sessions</Code> for date/scoring context; feeds{' '}
         <Code>tpa_partners</Code> + <Code>tre_results</Code>.
       </p>
 
@@ -154,7 +154,7 @@ function TseSessionsSection() {
       </p>
 
       <h4 className={H4}>Input</h4>
-      <p className={P}><Code>ts1_sessions</Code></p>
+      <p className={P}><Code>wk_s1_sessions</Code></p>
 
       <SessionsBuildDetails />
       <p className={P}>
@@ -180,7 +180,7 @@ function SessionsBuildDetails() {
       <h4 className={H4}>Processing</h4>
       <h5 className={H5}>Summary</h5>
       <p className={P}>
-        Inserts one row per <Code>ts1_sessions</Code> row not already present, deriving day-of-week from
+        Inserts one row per <Code>wk_s1_sessions</Code> row not already present, deriving day-of-week from
         the date and MP/VP scoring from the score type; copies the club number{' '}
         <Code>s1_club_nzb</Code> into <Code>se_club_nzb</Code> (set at scrape time from the page&apos;s club
         dropdown — <Code>AKBC_CLUB_NZB</Code> for AKBC searches, <Code>NO_CLUB_NZB</Code> when the label
@@ -221,7 +221,7 @@ function TreResultsSection() {
       </p>
 
       <h4 className={H4}>Input</h4>
-      <p className={P}><Code>ts2_results</Code> joined to <Code>tse_sessions</Code>/<Code>ts1_sessions</Code>.</p>
+      <p className={P}><Code>wk_s2_results</Code> joined to <Code>tse_sessions</Code>/<Code>wk_s1_sessions</Code>.</p>
 
       <h4 className={H4}>Processing</h4>
       <h5 className={H5}>Summary</h5>
@@ -231,7 +231,7 @@ function TreResultsSection() {
       </p>
       <h5 className={H5}>Details</h5>
       <ol className={OL}>
-        <li>Upsert <Code>tpa_partners</Code> - distinct pairs from <Code>ts2_results</Code> not yet resulted, <Code>ON CONFLICT (pa_plid1, pa_plid2) DO NOTHING</Code></li>
+        <li>Upsert <Code>tpa_partners</Code> - distinct pairs from <Code>wk_s2_results</Code> not yet resulted, <Code>ON CONFLICT (pa_plid1, pa_plid2) DO NOTHING</Code></li>
         <li>Insert <Code>tre_results</Code> - score as staged, cut off at {SCORE_LIMIT_MIN} / {SCORE_LIMIT_MAX}, one row per <Code>(session, partnership)</Code> via <Code>DISTINCT ON (se_seid, pa_paid)</Code></li>
         <li>Flag bad data - <Code>flagBadData</Code> checks every session whose <Code>se_data_code</Code> is NULL and records a code: good, or the reason it is bad (<Code>DATA_CODE_REASONS</Code>); flagged sessions are shown but left out of the stats</li>
       </ol>
@@ -267,7 +267,7 @@ function TpaPartnersSection() {
       </p>
 
       <h4 className={H4}>Input</h4>
-      <p className={P}>Upserted as a side effect of Build Results, from <Code>ts2_results</Code>.</p>
+      <p className={P}>Upserted as a side effect of Build Results, from <Code>wk_s2_results</Code>.</p>
 
       <h4 className={H4}>Processing</h4>
       <p className={P}>No dedicated build step writes this table on its own — it&apos;s populated inline by Build Results.</p>
@@ -278,7 +278,7 @@ function TpaPartnersSection() {
       <h4 className={H4}>Consumers</h4>
       <h5 className={H5}>Build Partners (pipeline step 3)</h5>
       <p className={P}>
-        <Code>buildAllPartnerStats()</Code> (<Code>players.ts</Code>) — a single{' '}
+        <Code>countPartners()</Code> (<Code>players.ts</Code>) — a single{' '}
         <Code>COUNT(*) FROM tpa_partners</Code>, no writes, no other input. Status-only: reports the
         current <Code>tpa_partners</Code> row count on the Owner &gt; Pipeline &quot;Finish&quot; tab; no
         downstream writer depends on it running. Called by the{' '}
@@ -401,7 +401,7 @@ function Ta2PartnerStatsSection() {
 //----------------------------------------------------------------------------------------------
 //  ScrapeSection — combines Scrape AKBC + Scrape Tracked Players (the diagram shows them as one
 //  merged "Scrape" box). Content synthesized from what was already accurately described inside
-//  ts1_sessions'/ts2_results' own Processing/Consumers text, not new facts.
+//  wk_s1_sessions'/wk_s2_results' own Processing/Consumers text, not new facts.
 //----------------------------------------------------------------------------------------------
 function ScrapeSection() {
   return (
@@ -423,32 +423,32 @@ function ScrapeSection() {
       <h5 className={H5}>Summary</h5>
       <p className={P}>
         Written by whichever scrape step finds a run_id not already present in <Code>tse_sessions</Code>{' '}
-        or <Code>ts1_sessions</Code>. Scrape AKBC truncates <Code>ts1_sessions</Code>/<Code>ts2_results</Code>{' '}
+        or <Code>wk_s1_sessions</Code>. Scrape AKBC truncates <Code>wk_s1_sessions</Code>/<Code>wk_s2_results</Code>{' '}
         first (start of a new coordinated run); Scrape Tracked Players adds to whatever&apos;s already
         staged, never truncating.
       </p>
       <h5 className={H5}>Details</h5>
       <ol className={OL}>
-        <li>Discover - club-by-date search (Scrape AKBC) or a tracked player&apos;s full history (Scrape Tracked Players); <Code>batchCheckMissing</Code> excludes any run_id already in <Code>tse_sessions</Code> or <Code>ts1_sessions</Code></li>
+        <li>Discover - club-by-date search (Scrape AKBC) or a tracked player&apos;s full history (Scrape Tracked Players); <Code>batchCheckMissing</Code> excludes any run_id already in <Code>tse_sessions</Code> or <Code>wk_s1_sessions</Code></li>
         <li>Fetch results page - parse the header row (date, club, event name, score type, tournament code) and each pair&apos;s score</li>
         <li>Get-or-create each player by name in <Code>tpl_players</Code></li>
-        <li>Upsert - one <Code>ts1_sessions</Code> row per run_id, one <Code>ts2_results</Code> row per pair (two for a 4-player teams event)</li>
-        <li>Empty-result cleanup - a run_id whose results page yields zero valid pair rows has its <Code>ts1_sessions</Code> header row deleted immediately</li>
+        <li>Upsert - one <Code>wk_s1_sessions</Code> row per run_id, one <Code>wk_s2_results</Code> row per pair (two for a 4-player teams event)</li>
+        <li>Empty-result cleanup - a run_id whose results page yields zero valid pair rows has its <Code>wk_s1_sessions</Code> header row deleted immediately</li>
       </ol>
 
       <h4 className={H4}>Output</h4>
-      <p className={P}><Code>ts1_sessions</Code>, <Code>ts2_results</Code>; new <Code>tpl_players</Code> rows created on demand. Scrape Tracked Players also updates each tracked player&apos;s club, rank, grade, rating and points.</p>
+      <p className={P}><Code>wk_s1_sessions</Code>, <Code>wk_s2_results</Code>; new <Code>tpl_players</Code> rows created on demand. Scrape Tracked Players also updates each tracked player&apos;s club, rank, grade, rating and points.</p>
 
       <h4 className={H4}>Consumers</h4>
       <h5 className={H5}>Build Sessions</h5>
-      <p className={P}>Reads <Code>ts1_sessions</Code>.</p>
+      <p className={P}>Reads <Code>wk_s1_sessions</Code>.</p>
       <h5 className={H5}>Build Results</h5>
-      <p className={P}>Reads <Code>ts2_results</Code>.</p>
+      <p className={P}>Reads <Code>wk_s2_results</Code>.</p>
 
       <h4 className={H4}>Rules/gotchas</h4>
       <ul className={UL}>
-        <li>Scrape AKBC truncates <Code>ts1_sessions</Code>/<Code>ts2_results</Code> on every run (not incremental); Scrape Tracked Players never truncates.</li>
-        <li>A session already captured by a <em>previous</em> run — via either scrape step — is never re-fetched, since <Code>batchCheckMissing</Code> checks both <Code>tse_sessions</Code> and <Code>ts1_sessions</Code> together.</li>
+        <li>Scrape AKBC truncates <Code>wk_s1_sessions</Code>/<Code>wk_s2_results</Code> on every run (not incremental); Scrape Tracked Players never truncates.</li>
+        <li>A session already captured by a <em>previous</em> run — via either scrape step — is never re-fetched, since <Code>batchCheckMissing</Code> checks both <Code>tse_sessions</Code> and <Code>wk_s1_sessions</Code> together.</li>
         <li>Scores are stored exactly as shown; an event total marks the session <Code>s1_is_summary</Code>, and Build Results flags bad data (<Code>se_data_code</Code>).</li>
       </ul>
     </div>
@@ -463,12 +463,12 @@ function BuildSessionsSection() {
     <div>
       <h4 className={H4}>Purpose</h4>
       <p className={P}>
-        <Code>ts1_sessions</Code> → <Code>tse_sessions</Code>. One function
+        <Code>wk_s1_sessions</Code> → <Code>tse_sessions</Code>. One function
         (<Code>buildSessionsFromStaging</Code>) handles both the AKBC and Tracked Players batches.
       </p>
 
       <h4 className={H4}>Input</h4>
-      <p className={P}><Code>ts1_sessions</Code> — rows with a non-null date, not yet in <Code>tse_sessions</Code>.</p>
+      <p className={P}><Code>wk_s1_sessions</Code> — rows with a non-null date, not yet in <Code>tse_sessions</Code>.</p>
 
       <SessionsBuildDetails />
       <p className={P}>Session listings.</p>
@@ -488,10 +488,10 @@ function BuildResultsSection() {
   return (
     <div>
       <h4 className={H4}>Purpose</h4>
-      <p className={P}><Code>ts2_results</Code> → <Code>tre_results</Code> + <Code>tpa_partners</Code>.</p>
+      <p className={P}><Code>wk_s2_results</Code> → <Code>tre_results</Code> + <Code>tpa_partners</Code>.</p>
 
       <h4 className={H4}>Input</h4>
-      <p className={P}><Code>ts2_results</Code> joined to <Code>tse_sessions</Code>/<Code>ts1_sessions</Code>.</p>
+      <p className={P}><Code>wk_s2_results</Code> joined to <Code>tse_sessions</Code>/<Code>wk_s1_sessions</Code>.</p>
 
       <h4 className={H4}>Processing</h4>
       <h5 className={H5}>Summary</h5>
@@ -501,7 +501,7 @@ function BuildResultsSection() {
       </p>
       <h5 className={H5}>Details</h5>
       <ol className={OL}>
-        <li>Upsert <Code>tpa_partners</Code> - distinct pairs from <Code>ts2_results</Code> not yet resulted, <Code>ON CONFLICT (pa_plid1, pa_plid2) DO NOTHING</Code></li>
+        <li>Upsert <Code>tpa_partners</Code> - distinct pairs from <Code>wk_s2_results</Code> not yet resulted, <Code>ON CONFLICT (pa_plid1, pa_plid2) DO NOTHING</Code></li>
         <li>Insert <Code>tre_results</Code> - score as staged, cut off at {SCORE_LIMIT_MIN} / {SCORE_LIMIT_MAX}, one row per <Code>(session, partnership)</Code> via <Code>DISTINCT ON (se_seid, pa_paid)</Code></li>
         <li>Flag bad data - <Code>flagBadData</Code> checks every session whose <Code>se_data_code</Code> is NULL and records a code: good, or the reason it is bad (<Code>DATA_CODE_REASONS</Code>); flagged sessions are shown but left out of the stats</li>
       </ol>
@@ -537,8 +537,8 @@ export const PROCESS_SECTIONS: DataflowSection[] = [
 
 export const TABLE_SECTIONS: DataflowSection[] = [
   { id: 'nzbridge',     label: 'nzbridge.co.nz',     content: <NzbridgeSection /> },
-  { id: 'ts1_sessions', label: 'ts1_sessions',       content: <Ts1SessionsSection /> },
-  { id: 'ts2_results',  label: 'ts2_results',        content: <Ts2ResultsSection /> },
+  { id: 'wk_s1_sessions', label: 'wk_s1_sessions',       content: <Ts1SessionsSection /> },
+  { id: 'wk_s2_results',  label: 'wk_s2_results',        content: <Ts2ResultsSection /> },
   { id: 'tse_sessions', label: 'tse_sessions',       content: <TseSessionsSection /> },
   { id: 'tre_results',  label: 'tre_results',        content: <TreResultsSection /> },
   { id: 'tpa_partners', label: 'tpa_partners',       content: <TpaPartnersSection /> },

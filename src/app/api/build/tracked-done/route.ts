@@ -18,6 +18,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { resolvePipRunId, logPipelineStep } from '@/src/lib/actions/pipelineLog'
 import { nzbCorsHeaders, nzbCorsPreflight } from '@/src/lib/nzbCors'
+import { PIPELINE_STEPS } from '@/src/lib/constants'
 
 //----------------------------------------------------------------------------------
 //  OPTIONS — the browser's CORS preflight from the bookmarklet
@@ -37,9 +38,9 @@ export async function POST(request: NextRequest) {
     }
     const run_id = await resolvePipRunId(false)
     await logPipelineStep({
-      run_id, step: 2, batch: body.batch,
+      run_id, step: PIPELINE_STEPS.tracked, batch: body.batch,
       step_name: `Tracked bookmarklet batch ${body.batch} — ${body.players} players, ${body.sessions_fetched} sessions`,
-      input_table: 'ts2_results', input_recs: Number(body.pairs) || 0,
+      input_table: 'wk_s2_results', input_recs: Number(body.pairs) || 0,
       output_table: 'tre_results', output_recs: Number(body.results) || 0,
       duration_ms: Number(body.duration_ms) || 0
     })

@@ -5,7 +5,7 @@
 //    the other player's name/nzb/tracked flag, newest run_id first.
 //
 //    Parameters:
-//      request — query string: optional day_of_week, optional partner_id (restrict to
+//      request — query string: optional day_of_week, optional plid2 (restrict to
 //                pairings that also include that player)
 //      params  — route params promise resolving to { id } (the pl_plid, as a string)
 //
@@ -35,15 +35,15 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params
-  const plId = parseInt(id, 10)
+  const plid = parseInt(id, 10)
 
-  if (isNaN(plId)) {
+  if (isNaN(plid)) {
     return NextResponse.json({ error: 'Invalid player ID' }, { status: 400 })
   }
 
   const dayOfWeek = request.nextUrl.searchParams.get('day_of_week')
-  const partnerIdStr = request.nextUrl.searchParams.get('partner_id')
-  const partnerId = partnerIdStr ? parseInt(partnerIdStr, 10) : null
+  const plid2Str = request.nextUrl.searchParams.get('plid2')
+  const plid2 = plid2Str ? parseInt(plid2Str, 10) : null
 
   try {
     //
@@ -62,25 +62,23 @@ export async function GET(
                           WHERE pa_plid1 = $1 OR pa_plid2 = $1)
       )
       SELECT
-        se_seid          AS session_id,
-        se_run_id        AS run_id,
-        se_date::text    AS date,
-        se_day_of_week   AS day_of_week,
-        se_score_type    AS score_type,
-        se_event_name          AS session_name,
-        se_club_nzb      AS club_nzb,
-        cl_club          AS club,
-        se_tournament    AS tournament,
-        se_event_type    AS event_type,
-        se_is_summary    AS is_summary,
+        se_seid,
+        se_run_id,
+        se_date::text AS se_date,
+        se_day_of_week,
+        se_score_type,
+        se_event_name,
+        se_club_nzb,
+        cl_club,
+        se_tournament,
+        se_event_type,
+        se_is_summary,
         se_data_code,
-        CASE WHEN se_score_type = 'MP' THEN re_score_value END AS percentage,
-        CASE WHEN se_score_type = 'VP' THEN re_score_value END AS vp,
-        CASE WHEN se_score_type = 'XIMP' THEN re_score_value END AS ximp,
-        CASE WHEN pa_plid1 = $1 THEN pa_plid2 ELSE pa_plid1 END AS partner_id,
-        pl_name          AS partner_name,
-        pl_player_nzb    AS partner_player_nzb,
-        pl_tracked   AS partner_tracked,
+        re_score_value,
+        CASE WHEN pa_plid1 = $1 THEN pa_plid2 ELSE pa_plid1 END AS plid2,
+        pl_name       AS pl_name2,
+        pl_player_nzb AS pl_player_nzb2,
+        pl_tracked    AS pl_tracked2,
         placed.place,
         placed.pairs
       FROM tre_results
@@ -92,17 +90,17 @@ export async function GET(
         CASE WHEN pa_plid1 = $1 THEN pa_plid2 ELSE pa_plid1 END
       WHERE (pa_plid1 = $1 OR pa_plid2 = $1)
     `
-    const queryParams: (string | number)[] = [plId]
+    const queryParams: (string | number)[] = [plid]
     let paramIndex = 2
 
     if (dayOfWeek) {
       query += ` AND se_day_of_week = $${paramIndex++}`
       queryParams.push(dayOfWeek)
     }
-    if (partnerId !== null && !isNaN(partnerId)) {
+    if (plid2 !== null && !isNaN(plid2)) {
       query += ` AND (pa_plid1 = $${paramIndex} OR pa_plid2 = $${paramIndex})`
       paramIndex++
-      queryParams.push(partnerId)
+      queryParams.push(plid2)
     }
 
     query += ' ORDER BY se_run_id DESC'

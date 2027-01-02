@@ -23,15 +23,16 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { table_query } from 'rs7-shared/table_query'
 import { write_logging } from 'rs7-shared/write_logging'
+import { NO_PLAYER_NZB_SORT_VALUE } from '@/src/lib/constants'
 
 export async function GET(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params
-  const seId = parseInt(id, 10)
+  const seid = parseInt(id, 10)
 
-  if (isNaN(seId)) {
+  if (isNaN(seid)) {
     return NextResponse.json({ error: 'Invalid session ID' }, { status: 400 })
   }
 
@@ -52,9 +53,9 @@ export async function GET(
             p2.pl_name       AS pl_name2,
             COALESCE(p1.pl_player_nzb, 0) AS pl_player_nzb1,
             COALESCE(p2.pl_player_nzb, 0) AS pl_player_nzb2,
-            CASE WHEN COALESCE(p1.pl_player_nzb, 0) = 0 THEN 2147483647
+            CASE WHEN COALESCE(p1.pl_player_nzb, 0) = 0 THEN ${NO_PLAYER_NZB_SORT_VALUE}
                  ELSE p1.pl_player_nzb END AS sort1,
-            CASE WHEN COALESCE(p2.pl_player_nzb, 0) = 0 THEN 2147483647
+            CASE WHEN COALESCE(p2.pl_player_nzb, 0) = 0 THEN ${NO_PLAYER_NZB_SORT_VALUE}
                  ELSE p2.pl_player_nzb END AS sort2
           FROM tre_results
           JOIN tpa_partners ON pa_paid = re_paid
@@ -64,17 +65,17 @@ export async function GET(
         )
         SELECT
           re_score_value,
-          CASE WHEN sort1 <= sort2 THEN pa_plid1 ELSE pa_plid2 END AS plid,
-          CASE WHEN sort1 <= sort2 THEN pl_name1 ELSE pl_name2 END AS pl_name,
-          CASE WHEN sort1 <= sort2 THEN pl_player_nzb1 ELSE pl_player_nzb2 END AS pl_player_nzb,
-          CASE WHEN sort1 <= sort2 THEN pa_plid2 ELSE pa_plid1 END AS partner_plid,
-          CASE WHEN sort1 <= sort2 THEN pl_name2 ELSE pl_name1 END AS partner_name,
-          CASE WHEN sort1 <= sort2 THEN pl_player_nzb2 ELSE pl_player_nzb1 END AS partner_player_nzb,
+          CASE WHEN sort1 <= sort2 THEN pa_plid1 ELSE pa_plid2 END AS plid1,
+          CASE WHEN sort1 <= sort2 THEN pl_name1 ELSE pl_name2 END AS pl_name1,
+          CASE WHEN sort1 <= sort2 THEN pl_player_nzb1 ELSE pl_player_nzb2 END AS pl_player_nzb1,
+          CASE WHEN sort1 <= sort2 THEN pa_plid2 ELSE pa_plid1 END AS plid2,
+          CASE WHEN sort1 <= sort2 THEN pl_name2 ELSE pl_name1 END AS pl_name2,
+          CASE WHEN sort1 <= sort2 THEN pl_player_nzb2 ELSE pl_player_nzb1 END AS pl_player_nzb2,
           (RANK() OVER (ORDER BY re_score_value DESC NULLS LAST))::int AS place
         FROM ranked
         ORDER BY re_score_value DESC NULLS LAST
       `,
-      params: [seId]
+      params: [seid]
     })
     if (!result.ok) {
       await write_logging({ lg_functionname: 'GET', lg_caller: 'sessions/[id]/results', lg_msg: 'Failed to load session results: ' + result.error, lg_severity: 'E' })

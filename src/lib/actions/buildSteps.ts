@@ -4,17 +4,17 @@ import { table_query } from 'rs7-shared/table_query'
 import { write_logging } from 'rs7-shared/write_logging'
 import { logPipelineStep, resolvePipRunId } from '@/src/lib/actions/pipelineLog'
 import { flagBadData } from '@/src/lib/actions/flagBadData'
-import { UNKNOWN_SCORE_TYPE, NO_CLUB_NZB, SCORE_LIMIT_MIN, SCORE_LIMIT_MAX } from '@/src/lib/constants'
+import { UNKNOWN_SCORE_TYPE, NO_CLUB_NZB, SCORE_LIMIT_MIN, SCORE_LIMIT_MAX, PIPELINE_STEPS } from '@/src/lib/constants'
 
 export type BuildSessionsResult = { inserted: number; skipped: number; total: number }
 export type BuildResultsResult  = { inserted: number }
 
 //----------------------------------------------------------------------------------
-//  buildSessionsFromStaging — ts1_sessions → tse_sessions (skip existing). Optional
+//  buildSessionsFromStaging — wk_s1_sessions → tse_sessions (skip existing). Optional
 //  fromDate/toDate scopes it (e.g. matching the Scrape step that fed it) — an explicit
 //  safeguard, not just relying on staging-truncate timing. Both given → BETWEEN; only
 //  toDate → date <= toDate (the catch-up "cap"); only fromDate → date >= fromDate;
-//  neither → every ts1_sessions row with a date, as before. `group` selects which
+//  neither → every wk_s1_sessions row with a date, as before. `group` selects which
 //  top-level pipeline step this run belongs to — step 1 (AKBC) or step 2 (Tracked
 //  Players) — since this one function logs for both batches. `skipLog` suppresses the
 //  tpip_pipelinelog row — the per-day / per-batch cron jobs log one combined row for
@@ -27,7 +27,7 @@ export type BuildResultsResult  = { inserted: number }
 //----------------------------------------------------------------------------------
 export async function buildSessionsFromStaging(forceNewRun = false, fromDate?: string, toDate?: string, group: 'akbc' | 'tracked' = 'akbc', skipLog = false): Promise<BuildSessionsResult> {
   const t0 = Date.now()
-  const step = group === 'akbc' ? 1 : 2
+  const step = group === 'akbc' ? PIPELINE_STEPS.akbc : PIPELINE_STEPS.tracked
   const run_id = await resolvePipRunId(forceNewRun)
 
   const { dateFilter, dateParams } = dateRangeFilter('s1_date', fromDate, toDate)
@@ -46,7 +46,7 @@ export async function buildSessionsFromStaging(forceNewRun = false, fromDate?: s
                    ELSE 'MP' END,
               s1_event_name,
               s1_tournament, s1_event_type, s1_is_summary, s1_club_nzb
-            FROM ts1_sessions
+            FROM wk_s1_sessions
             WHERE s1_date IS NOT NULL${dateFilter}
             ORDER BY s1_date, s1_run_id
             ON CONFLICT (se_run_id) DO NOTHING
@@ -68,7 +68,7 @@ export async function buildSessionsFromStaging(forceNewRun = false, fromDate?: s
     caller: 'buildSteps/sessions/club-fixup',
     table: 'tse_sessions',
     query: `UPDATE tse_sessions SET se_club_nzb = s1_club_nzb
-            FROM ts1_sessions
+            FROM wk_s1_sessions
             WHERE se_run_id = s1_run_id
               AND se_club_nzb = ${NO_CLUB_NZB}
               AND s1_club_nzb <> ${NO_CLUB_NZB}
@@ -88,8 +88,8 @@ export async function buildSessionsFromStaging(forceNewRun = false, fromDate?: s
   if (noClubRunIds.length > 0) {
     const labelsResult = await table_query({
       caller: 'buildSteps/sessions/no-club-labels',
-      table: 'ts1_sessions',
-      query: `SELECT DISTINCT s1_club FROM ts1_sessions WHERE s1_run_id = ANY($1) AND s1_club <> ''`,
+      table: 'wk_s1_sessions',
+      query: `SELECT DISTINCT s1_club FROM wk_s1_sessions WHERE s1_run_id = ANY($1) AND s1_club <> ''`,
       params: [noClubRunIds] as unknown as (string | number | boolean | null)[],
       skipCache: true
     })
@@ -106,13 +106,13 @@ export async function buildSessionsFromStaging(forceNewRun = false, fromDate?: s
 
   const totalResult = await table_query({
     caller: 'buildSteps/sessions/count',
-    table: 'ts1_sessions',
-    query: `SELECT COUNT(s1_run_id)::int AS n FROM ts1_sessions WHERE s1_date IS NOT NULL${dateFilter}`,
+    table: 'wk_s1_sessions',
+    query: `SELECT COUNT(s1_run_id)::int AS n FROM wk_s1_sessions WHERE s1_date IS NOT NULL${dateFilter}`,
     params: dateParams,
     skipCache: true
   })
   if (!totalResult.ok) {
-    write_logging({ lg_functionname: 'buildSessionsFromStaging', lg_caller: group, lg_msg: 'Failed to count ts1_sessions: ' + totalResult.error, lg_severity: 'E' })
+    write_logging({ lg_functionname: 'buildSessionsFromStaging', lg_caller: group, lg_msg: 'Failed to count wk_s1_sessions: ' + totalResult.error, lg_severity: 'E' })
   }
   const total = totalResult.ok ? (totalResult.data as { n: number }[]) : []
 
@@ -122,7 +122,7 @@ export async function buildSessionsFromStaging(forceNewRun = false, fromDate?: s
   if (!skipLog) {
     await logPipelineStep({
       run_id, step, sub_step: 'b', step_name: 'Build Sessions',
-      input_table: 'ts1_sessions', input_recs: total[0]?.n ?? 0,
+      input_table: 'wk_s1_sessions', input_recs: total[0]?.n ?? 0,
       output_table: 'tse_sessions', output_recs: inserted,
       duration_ms: Date.now() - t0
     })
@@ -132,7 +132,7 @@ export async function buildSessionsFromStaging(forceNewRun = false, fromDate?: s
 }
 
 //----------------------------------------------------------------------------------
-//  buildResultsFromStaging — ts2_results → tpa_partners + tre_results. Optional
+//  buildResultsFromStaging — wk_s2_results → tpa_partners + tre_results. Optional
 //  fromDate/toDate scopes it (via the joined tse_sessions.se_date) — same
 //  both/to-only/from-only/neither semantics as buildSessionsFromStaging. Same `group`
 //  and `skipLog` meaning as buildSessionsFromStaging. Scores are stored as staged, cut
@@ -140,7 +140,7 @@ export async function buildSessionsFromStaging(forceNewRun = false, fromDate?: s
 //----------------------------------------------------------------------------------
 export async function buildResultsFromStaging(forceNewRun = false, fromDate?: string, toDate?: string, group: 'akbc' | 'tracked' = 'akbc', skipLog = false): Promise<BuildResultsResult> {
   const t0 = Date.now()
-  const step = group === 'akbc' ? 1 : 2
+  const step = group === 'akbc' ? PIPELINE_STEPS.akbc : PIPELINE_STEPS.tracked
   const run_id = await resolvePipRunId(forceNewRun)
 
   const { dateFilter, dateParams } = dateRangeFilter('se_date', fromDate, toDate)
@@ -150,7 +150,7 @@ export async function buildResultsFromStaging(forceNewRun = false, fromDate?: st
     table: 'tpa_partners',
     query: `INSERT INTO tpa_partners (pa_plid1, pa_plid2)
             SELECT DISTINCT s2_plid1, s2_plid2
-            FROM ts2_results
+            FROM wk_s2_results
             JOIN tse_sessions ON se_run_id = s2_run_id
             WHERE NOT EXISTS (SELECT 1 FROM tre_results WHERE re_seid = se_seid)${dateFilter}
             ON CONFLICT (pa_plid1, pa_plid2) DO NOTHING`,
@@ -168,9 +168,9 @@ export async function buildResultsFromStaging(forceNewRun = false, fromDate?: st
     query: `INSERT INTO tre_results (re_seid, re_paid, re_score_value)
             SELECT DISTINCT ON (se_seid, pa_paid) se_seid, pa_paid,
               GREATEST(${SCORE_LIMIT_MIN}, LEAST(${SCORE_LIMIT_MAX}, s2_score_value))
-            FROM ts2_results
+            FROM wk_s2_results
             JOIN tse_sessions ON se_run_id  = s2_run_id
-            JOIN ts1_sessions ON s1_run_id  = s2_run_id
+            JOIN wk_s1_sessions ON s1_run_id  = s2_run_id
             JOIN tpa_partners ON pa_plid1 = s2_plid1 AND pa_plid2 = s2_plid2
             WHERE NOT EXISTS (SELECT 1 FROM tre_results WHERE re_seid = se_seid)${dateFilter}
             RETURNING re_reid`,
@@ -190,7 +190,7 @@ export async function buildResultsFromStaging(forceNewRun = false, fromDate?: st
   if (!skipLog) {
     await logPipelineStep({
       run_id, step, sub_step: 'c', step_name: 'Build Results',
-      input_table: 'ts2_results', output_table: 'tre_results', output_recs: inserted,
+      input_table: 'wk_s2_results', output_table: 'tre_results', output_recs: inserted,
       duration_ms: Date.now() - t0
     })
   }

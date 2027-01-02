@@ -5,7 +5,7 @@
 //    COUNTED_SESSION_SQL (constants.ts): keep the two the same.
 //
 //    Parameters:
-//      r — a result row with is_summary (se_is_summary) and se_data_code
+//      r — a result row with se_is_summary and se_data_code
 //
 //    Returns:
 //      true when the result counts
@@ -16,8 +16,8 @@
 
 import { DATA_CODE_GOOD, DATA_CODE_REASONS } from '@/src/lib/constants'
 
-export function isCountedResult(r: { is_summary?: boolean | null; se_data_code?: string | null }): boolean {
-  const isCounted = r.is_summary !== true && !isBadDataCode(r.se_data_code)
+export function isCountedResult(r: { se_is_summary?: boolean | null; se_data_code?: string | null }): boolean {
+  const isCounted = r.se_is_summary !== true && !isBadDataCode(r.se_data_code)
   return isCounted
 }
 

@@ -8,7 +8,7 @@
 //
 //    Parameters:
 //      results  — the player's result rows (every scoring type, already loaded by the page)
-//      playerId — the player whose partners these are
+//      plid     — the player whose partners these are
 //
 //  2) NOTES
 //    Summary and bad-data sessions are left out, as they are in ta1_player_stats / ta2_partner_stats, so the
@@ -37,30 +37,28 @@ import { isCountedResult } from '@/src/lib/isCountedResult'
 import { ScoreTypeToggle, formatScoreValue, scoreTypeAvgLabel, mostPlayedScoreType } from '@/src/ui/shared/ScoreTypeSelects'
 
 type ResultRow = {
-  date:               string
-  score_type:         string
-  is_summary:         boolean | null
-  se_data_code:       string | null
-  percentage:         number | null
-  vp:                 number | null
-  ximp:               number | null
-  partner_id:         number
-  partner_name:       string
-  partner_player_nzb: number | null
+  se_date:        string
+  se_score_type:  string
+  se_is_summary:  boolean | null
+  se_data_code:   string | null
+  re_score_value: number | null
+  plid2:          number
+  pl_name2:       string
+  pl_player_nzb2: number | null
 }
 
 type PartnerRow = {
-  partner_id:         number
-  partner_name:       string
-  partner_player_nzb: number | null
-  sessions:           number
-  score_avg:          number
-  last_date:          string
+  plid2:          number
+  pl_name2:       string
+  pl_player_nzb2: number | null
+  sessions:       number
+  score_avg:      number
+  last_date:      string
 }
 
-type SortKey = 'partner_name' | 'sessions' | 'score_avg' | 'last_date'
+type SortKey = 'pl_name2' | 'sessions' | 'score_avg' | 'last_date'
 
-export default function PartnersTable({ results, playerId }: { results: ResultRow[]; playerId: number }) {
+export default function PartnersTable({ results, plid }: { results: ResultRow[]; plid: number }) {
   const router = useRouter()
   const [score_type, setScore_type] = useState<(typeof SCORING_TYPES)[number]>(() => mostPlayedScoreType(results))
   const [sortKey, setSortKey] = useState<SortKey>('sessions')
@@ -79,9 +77,9 @@ export default function PartnersTable({ results, playerId }: { results: ResultRo
   //  The page of rows shown, with each figure formatted
   //
   const rows = sorted.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage).map(p => ({
-    partner_id:   p.partner_id,
-    partner_name: p.partner_name,
-    player_nzb:   p.partner_player_nzb || '—',
+    plid2:   p.plid2,
+    pl_name2: p.pl_name2,
+    player_nzb:   p.pl_player_nzb2 || '—',
     sessions:     p.sessions,
     average:      formatScoreValue(score_type, p.score_avg),
     last_date:    formatSessionDate(p.last_date)
@@ -105,7 +103,7 @@ export default function PartnersTable({ results, playerId }: { results: ResultRo
       <table className='w-full max-w-3xl text-sm'>
         <thead>
           <tr className='border-b border-gray-200'>
-            <th className='py-1.5 text-left'>{sortHeading('partner_name', 'Partner', 'justify-start')}</th>
+            <th className='py-1.5 text-left'>{sortHeading('pl_name2', 'Partner', 'justify-start')}</th>
             <th className='py-1.5 text-right text-xs text-gray-500 font-medium'>NZ#</th>
             <th className='py-1.5 text-right'>{sortHeading('sessions', 'Sessions', 'justify-end')}</th>
             <th className='py-1.5 text-right'>{sortHeading('score_avg', avgLabel, 'justify-end')}</th>
@@ -115,9 +113,9 @@ export default function PartnersTable({ results, playerId }: { results: ResultRo
         <tbody>
           {isEmpty && <TableEmptyRow colSpan={5} message={emptyMessage} />}
           {rows.map(r => (
-            <tr key={r.partner_id} className='border-b border-gray-100 hover:bg-gray-50 cursor-pointer'
-              onClick={() => openPartnership(r.partner_id)}>
-              <td className='row-cell font-medium text-blue-600'>{r.partner_name}</td>
+            <tr key={r.plid2} className='border-b border-gray-100 hover:bg-gray-50 cursor-pointer'
+              onClick={() => openPartnership(r.plid2)}>
+              <td className='row-cell font-medium text-blue-600'>{r.pl_name2}</td>
               <td className='row-cell text-right text-xs text-gray-500'>{r.player_nzb}</td>
               <td className='row-cell text-right text-gray-600'>{r.sessions}</td>
               <td className='row-cell text-right font-medium'>{r.average}</td>
@@ -164,7 +162,7 @@ export default function PartnersTable({ results, playerId }: { results: ResultRo
   //  Params: key — the column
   //----------------------------------------------------------------------------------------------
   function sortBy(key: SortKey) {
-    const nextDesc = key === sortKey ? !sortDesc : key !== 'partner_name'
+    const nextDesc = key === sortKey ? !sortDesc : key !== 'pl_name2'
     setSortKey(key)
     setSortDesc(nextDesc)
     setCurrentPage(1)
@@ -172,11 +170,11 @@ export default function PartnersTable({ results, playerId }: { results: ResultRo
 
   //----------------------------------------------------------------------------------------------
   //  openPartnership — goes to this player's partnership page with one partner
-  //  Params: partner_id — the partner's pl_plid
+  //  Params: plid2 — the partner's pl_plid
   //----------------------------------------------------------------------------------------------
-  function openPartnership(partner_id: number) {
+  function openPartnership(plid2: number) {
     saveBackNav(BACK_KEY)
-    router.push(`/player/${playerId}?partner=${partner_id}`)
+    router.push(`/player/${plid}?partner=${plid2}`)
   }
 
   //----------------------------------------------------------------------------------------------
@@ -197,17 +195,17 @@ export default function PartnersTable({ results, playerId }: { results: ResultRo
 function buildPartners(results: ResultRow[], score_type: string): PartnerRow[] {
   const byPartner = new Map<number, PartnerRow & { total: number }>()
   results
-    .filter(r => r.score_type === score_type && isCountedResult(r))
+    .filter(r => r.se_score_type === score_type && isCountedResult(r))
     .forEach(r => {
-      const value = Number(r.percentage ?? r.vp ?? r.ximp ?? 0)
-      const entry = byPartner.get(r.partner_id) ?? {
-        partner_id: r.partner_id, partner_name: r.partner_name, partner_player_nzb: r.partner_player_nzb,
+      const value = Number(r.re_score_value ?? 0)
+      const entry = byPartner.get(r.plid2) ?? {
+        plid2: r.plid2, pl_name2: r.pl_name2, pl_player_nzb2: r.pl_player_nzb2,
         sessions: 0, score_avg: 0, last_date: '', total: 0
       }
       entry.sessions += 1
       entry.total += value
-      if (r.date > entry.last_date) entry.last_date = r.date
-      byPartner.set(r.partner_id, entry)
+      if (r.se_date > entry.last_date) entry.last_date = r.se_date
+      byPartner.set(r.plid2, entry)
     })
   const partners = [...byPartner.values()].map(({ total, ...p }) => ({ ...p, score_avg: total / p.sessions }))
   return partners

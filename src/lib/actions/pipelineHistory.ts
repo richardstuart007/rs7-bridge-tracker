@@ -24,6 +24,7 @@ import { fetchTotalRows } from 'rs7-shared/fetchTotalRows'
 import { table_query } from 'rs7-shared/table_query'
 import type { Filter } from 'rs7-shared/structures'
 import type { PipelineStatus } from '@/src/lib/actions/pipelineLog'
+import { PIPELINE_STEPS } from '@/src/lib/constants'
 
 const PIPELINELOG_TABLE = 'tpip_pipelinelog'
 
@@ -67,7 +68,7 @@ export async function getPipelineRunPlayers(run_id: number, batch: number, sub_s
     caller: 'getPipelineRunPlayers',
     table: PIPELINELOG_TABLE,
     query: `SELECT * FROM tpip_pipelinelog
-            WHERE pip_run_id = $1 AND pip_step = 2 AND pip_batch = $2
+            WHERE pip_run_id = $1 AND pip_step = ${PIPELINE_STEPS.tracked} AND pip_batch = $2
               AND COALESCE(pip_sub_step, '') = $3 AND pip_sub_sub IS NOT NULL
             ORDER BY pip_sub_sub, pip_created`,
     params: [run_id, batch, sub_step ?? ''],
@@ -92,7 +93,7 @@ export async function getTrackedChecks(): Promise<TrackedCheck[]> {
             FROM tpl_players
             LEFT JOIN LATERAL (
               SELECT pip_created, pip_step_name FROM tpip_pipelinelog
-              WHERE pip_step = 2 AND pip_sub_sub IS NOT NULL
+              WHERE pip_step = ${PIPELINE_STEPS.tracked} AND pip_sub_sub IS NOT NULL
                 AND (pip_step_name = pl_name OR STARTS_WITH(pip_step_name, pl_name || ' — '))
               ORDER BY pip_created DESC LIMIT 1
             ) AS latest ON TRUE

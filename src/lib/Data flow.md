@@ -59,16 +59,16 @@ then dbadmin copies locallocal → prod.
 4. **Players** — `getOrCreatePlayer` finds each `tpl_players` row by the letters of its name
    (spaces, hyphens, apostrophes and capitals ignored), or creates one with `pl_player_nzb` 0. Names
    are stored in one style (`playerName.ts`): O'brien → Obrien, McLeod → Mcleod.
-5. **Write staging** — `ts1_sessions` (one row per run_id) and `ts2_results` (one row per pair).
+5. **Write staging** — `wk_s1_sessions` (one row per run_id) and `wk_s2_results` (one row per pair).
 
-**Writes:** `tcl_clubs`, `tpl_players`, `ts1_sessions`, `ts2_results`.
+**Writes:** `tcl_clubs`, `tpl_players`, `wk_s1_sessions`, `wk_s2_results`.
 
 ```sql
 SELECT s1_run_id, s1_date, s1_club, s1_club_nzb, s1_event_name, s1_score_type
-FROM ts1_sessions ORDER BY s1_date DESC LIMIT 20;
+FROM wk_s1_sessions ORDER BY s1_date DESC LIMIT 20;
 
 SELECT s2_run_id, s2_plid1, s2_plid2, s2_score_value
-FROM ts2_results WHERE s2_run_id = <run_id>;
+FROM wk_s2_results WHERE s2_run_id = <run_id>;
 ```
 
 ---
@@ -77,14 +77,14 @@ FROM ts2_results WHERE s2_run_id = <run_id>;
 
 **Code:** `buildSteps.ts` `buildSessionsFromStaging`.
 
-1. Inserts one `tse_sessions` row per `ts1_sessions` row not already present: day of week from
+1. Inserts one `tse_sessions` row per `wk_s1_sessions` row not already present: day of week from
    the date, `se_score_type` from `s1_score_type`, `se_event_name` from `s1_event_name`,
    `se_club_nzb` from `s1_club_nzb`.
 2. **Club fix-up** — an existing session stored as `NO_CLUB_NZB` takes the club number from a
    later import that knows it (`s1_club_nzb <> NO_CLUB_NZB`).
 3. Logs a warning for each club label among newly built `NO_CLUB_NZB` sessions.
 
-**Reads:** `ts1_sessions`. **Writes:** `tse_sessions`.
+**Reads:** `wk_s1_sessions`. **Writes:** `tse_sessions`.
 
 ```sql
 SELECT se_seid, se_run_id, se_date, se_club_nzb, cl_club, se_event_name, se_score_type
@@ -110,7 +110,7 @@ SELECT COUNT(*) FROM tse_sessions WHERE se_club_nzb = 0;
    scores can't be trusted, or `0` when they are good. Flagged sessions are shown but left
    out of the stats. Set `se_data_code` to `0` after a manual fix; it is not flagged again.
 
-**Reads:** `ts2_results`, `tse_sessions`, `tpl_players`. **Writes:** `tpa_partners`, `tre_results`, `tse_sessions` (`se_data_code`).
+**Reads:** `wk_s2_results`, `tse_sessions`, `tpl_players`. **Writes:** `tpa_partners`, `tre_results`, `tse_sessions` (`se_data_code`).
 
 ```sql
 SELECT re_reid, re_seid, re_paid, re_score_value
@@ -153,8 +153,8 @@ FROM ta2_partner_stats WHERE a2_paid = <paid>;
 |---|---|
 | `tcl_clubs` | `cl_club_nzb` (key), `cl_club` — the only place a club name is stored |
 | `tpl_players` | `pl_plid`, `pl_name`, `pl_player_nzb`, `pl_club_nzb`, `pl_rank`, `pl_grade`, `pl_rating`, `pl_a/b/c_points`, `pl_tracked` |
-| `ts1_sessions` | Staging sessions: `s1_run_id`, `s1_date`, `s1_club` (label as scraped), `s1_club_nzb`, `s1_event_name`, `s1_score_type`, `s1_event_type`, `s1_tournament`, `s1_is_summary` |
-| `ts2_results` | Staging pair scores: `s2_run_id`, `s2_plid1`, `s2_plid2`, `s2_score_value` |
+| `wk_s1_sessions` | Staging sessions: `s1_run_id`, `s1_date`, `s1_club` (label as scraped), `s1_club_nzb`, `s1_event_name`, `s1_score_type`, `s1_event_type`, `s1_tournament`, `s1_is_summary` |
+| `wk_s2_results` | Staging pair scores: `s2_run_id`, `s2_plid1`, `s2_plid2`, `s2_score_value` |
 | `tse_sessions` | `se_seid`, `se_run_id`, `se_date`, `se_day_of_week`, `se_club_nzb`, `se_event_name`, `se_score_type`, `se_event_type`, `se_tournament`, `se_is_summary`, `se_data_code` |
 | `tpa_partners` | `pa_paid`, `pa_plid1`, `pa_plid2` |
 | `tre_results` | `re_reid`, `re_seid`, `re_paid`, `re_score_value` |

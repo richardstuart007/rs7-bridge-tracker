@@ -4,7 +4,7 @@ import { table_fetch } from 'rs7-shared/table_fetch'
 import { table_query } from 'rs7-shared/table_query'
 import { write_logging } from 'rs7-shared/write_logging'
 import { playerNameSearch } from '@/src/lib/playerName'
-import { PLAYER_SEARCH_ALL_LIMIT, STATS_PERIOD_ALL, RECENT_FORM_SESSIONS, COUNTED_SESSION_SQL } from '@/src/lib/constants'
+import { PLAYER_SEARCH_ALL_LIMIT, STATS_PERIOD_ALL, RECENT_FORM_SESSIONS, COUNTED_SESSION_SQL, TOURNAMENT_GROUP_ALL } from '@/src/lib/constants'
 
 const PLAYERS_TABLE = 'tpl_players'
 
@@ -12,14 +12,14 @@ const PLAYERS_TABLE = 'tpl_players'
 //  getPlayerById — the tpl_players row for pl_plid plus its club name cl_club (1:1
 //  join to tcl_clubs on pl_club_nzb), or null
 //----------------------------------------------------------------------------------
-export async function getPlayerById(plPlid: number) {
+export async function getPlayerById(plid: number) {
   const result = await table_query({
     caller: 'getPlayerById',
     table: 'tpl_players',
     query: `SELECT * FROM tpl_players
             LEFT JOIN tcl_clubs ON cl_club_nzb = pl_club_nzb
             WHERE pl_plid = $1`,
-    params: [plPlid]
+    params: [plid]
   })
   if (!result.ok) {
     write_logging({ lg_functionname: 'getPlayerById', lg_caller: 'getPlayerById', lg_msg: 'Failed to fetch player by plid: ' + result.error, lg_severity: 'E' })
@@ -106,18 +106,18 @@ export async function getPlayerAllGroupStats(plid: number) {
 }
 
 //----------------------------------------------------------------------------------
-//  buildAllPartnerStats — status-only count of tpa_partners rows (no writes); the
+//  countPartners — status-only count of tpa_partners rows (no writes); the
 //  Build Partners pipeline step's reported figure
 //----------------------------------------------------------------------------------
-export async function buildAllPartnerStats(): Promise<{ pairs: number }> {
+export async function countPartners(): Promise<{ pairs: number }> {
   const result = await table_query({
-    caller: 'buildAllPartnerStats/count',
+    caller: 'countPartners/count',
     table: 'tpa_partners',
     query: `SELECT COUNT(*)::int AS n FROM tpa_partners`,
     params: []
   })
   if (!result.ok) {
-    write_logging({ lg_functionname: 'buildAllPartnerStats', lg_caller: 'buildAllPartnerStats/count', lg_msg: 'Failed to count tpa_partners: ' + result.error, lg_severity: 'E' })
+    write_logging({ lg_functionname: 'countPartners', lg_caller: 'countPartners/count', lg_msg: 'Failed to count tpa_partners: ' + result.error, lg_severity: 'E' })
     return { pairs: 0 }
   }
   const rows = result.data as { n: number }[]
@@ -139,7 +139,7 @@ export async function getPartnerStats(plid1: number, plid2: number) {
               WHERE (pa_plid1 = $1 AND pa_plid2 = $2)
                  OR (pa_plid1 = $2 AND pa_plid2 = $1)
             )
-            AND a2_group = 'all' AND a2_period = $3`,
+            AND a2_group = '${TOURNAMENT_GROUP_ALL}' AND a2_period = $3`,
     params: [plid1, plid2, STATS_PERIOD_ALL]
   })
   if (!result.ok) {

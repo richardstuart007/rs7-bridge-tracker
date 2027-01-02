@@ -19,7 +19,8 @@
 
 import { useState } from 'react'
 import { MyTab } from 'rs7-shared/MyTab'
-import { PIPELINE_STEP_LABELS, START_STEP } from '@/src/ui/admin/pipelineFormat'
+import { PIPELINE_STEP_LABELS } from '@/src/ui/admin/pipelineFormat'
+import { PIPELINE_STEPS } from '@/src/lib/constants'
 import PipelineUpdateTab, { type FinishStep } from '@/src/ui/admin/PipelineUpdateTab'
 import PipelineHistoryTab from '@/src/ui/admin/PipelineHistoryTab'
 
@@ -34,9 +35,9 @@ const TABS: { id: Tab; label: string }[] = [
 //  The steps of the Scrape tab's Run All, in order: pip_step and its route
 //
 const FINISH_STEPS: { step: number; url: string }[] = [
-  { step: 3, url: '/api/build/partners' },
-  { step: 4, url: '/api/build/stats-player' },
-  { step: 5, url: '/api/build/stats-partner' },
+  { step: PIPELINE_STEPS.partners, url: '/api/build/partners' },
+  { step: PIPELINE_STEPS.playerStats, url: '/api/build/stats-player' },
+  { step: PIPELINE_STEPS.partnerStats, url: '/api/build/stats-partner' },
 ]
 
 export default function PipelineTable() {
@@ -71,7 +72,7 @@ export default function PipelineTable() {
   //  handleStartRun — creates a new pipeline run_id (+ step-0 marker row) and clears staging
   //----------------------------------------------------------------------------------------------
   async function handleStartRun() {
-    await run(START_STEP, '/api/build/start-run')
+    await run(PIPELINE_STEPS.start, '/api/build/start-run')
   }
 
   //----------------------------------------------------------------------------------------------
@@ -104,7 +105,7 @@ export default function PipelineTable() {
       {isUpdateTab && (
         <PipelineUpdateTab
           refreshKey={refreshKey} disabled={isRunning}
-          onStartRun={handleStartRun} starting={runningStep === START_STEP} startError={errors[START_STEP] ?? null}
+          onStartRun={handleStartRun} starting={runningStep === PIPELINE_STEPS.start} startError={errors[PIPELINE_STEPS.start] ?? null}
           onRunAll={handleRunAll} runningAll={runningAll} finishSteps={finishSteps}
         />
       )}

@@ -34,7 +34,7 @@ export function StringMultiSelect({ options, selected, onChange, overrideClass }
 
 // ── Lookup-backed self-loading select props ───────────────────────────────────
 
-interface LookupProps {
+type LookupProps = {
   selected: Set<string>
   onChange: (s: Set<string>) => void
   onOptionsLoaded?: (opts: string[]) => void

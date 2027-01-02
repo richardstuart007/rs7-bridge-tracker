@@ -19,9 +19,11 @@
 //    Returns:
 //      JSON summary { run_id, batch, from_date, to_date, run_ids, stored, pairs, players_created,
 //      sessions, results } (stored = run_ids skipped as already stored); 400 { error, empty, capped } when the page holds no sessions (empty: true), is
-//      the Cloudflare page, or reaches nzbridge's row cap (capped: true); 500 { error } on failure
+//      the Cloudflare page, or reaches nzbridge's row cap (capped: true); 403 { error } on the live
+//      site (IS_DEV false); 500 { error } on failure
 //
 //  2) NOTES
+//    Works only when IS_DEV: anyone can call the live site's addresses, and this one writes results.
 //    No CRON_SECRET check — same as start-run / partners / stats; manual use from
 //    /owner/pipeline only. Staging is not truncated; both builds are
 //    limited to the page's date range.
@@ -46,6 +48,7 @@ import { importAkbcPage, logAkbcDaySearched } from '@/src/lib/actions/pipelineSc
 import { buildSessionsFromStaging, buildResultsFromStaging } from '@/src/lib/actions/buildSteps'
 import { cronStart, cronEnd, cronFail } from '@/src/lib/actions/cronTrace'
 import { nzbCorsHeaders, nzbCorsPreflight } from '@/src/lib/nzbCors'
+import { PIPELINE_STEPS, AKBC_IMPORT_STEP_NAME, IS_DEV, LOCAL_ONLY_MESSAGE } from '@/src/lib/constants'
 
 const ROUTE = 'build/import-akbc-page'
 
@@ -59,6 +62,7 @@ export async function OPTIONS() {
 
 export async function POST(request: NextRequest) {
   const headers = nzbCorsHeaders()
+  if (!IS_DEV) return NextResponse.json({ error: LOCAL_ONLY_MESSAGE }, { status: 403, headers })
   const q = request.nextUrl.searchParams
   const group: 'akbc' | 'tracked' = q.get('group') === 'tracked' ? 'tracked' : 'akbc'
   const rawRunId = Number(q.get('run_id'))
@@ -86,10 +90,10 @@ export async function POST(request: NextRequest) {
     //
     let batch: number | null = null
     if (group === 'akbc') {
-      batch = await nextPipBatch(run_id, 1)
+      batch = await nextPipBatch(run_id, PIPELINE_STEPS.akbc)
       await logPipelineStep({
-        run_id, step: 1, batch, step_name: `Import AKBC ${imported.from_date}–${imported.to_date}`,
-        input_table: 'ts2_results', input_recs: imported.pairs_total,
+        run_id, step: PIPELINE_STEPS.akbc, batch, step_name: `${AKBC_IMPORT_STEP_NAME} ${imported.from_date}–${imported.to_date}`,
+        input_table: 'wk_s2_results', input_recs: imported.pairs_total,
         output_table: 'tre_results', output_recs: results.inserted,
         duration_ms: Date.now() - t0
       })

@@ -65,8 +65,8 @@ function pos(row: number, col: number) {
 const NODES: Node<DiagramNodeData>[] = [
   { id: 'nzb',           type: 'diagram', position: pos(1, 2), data: { label: 'nzbridge.co.nz',        variant: 'table' } },
   { id: 'scrape',        type: 'diagram', position: pos(2, 2), data: { label: 'Scrape',                variant: 'process' } },
-  { id: 'ts1',           type: 'diagram', position: pos(3, 1), data: { label: 'ts1_sessions',           variant: 'table' } },
-  { id: 'ts2',           type: 'diagram', position: pos(3, 3), data: { label: 'ts2_results',            variant: 'table' } },
+  { id: 'ts1',           type: 'diagram', position: pos(3, 1), data: { label: 'wk_s1_sessions',           variant: 'table' } },
+  { id: 'ts2',           type: 'diagram', position: pos(3, 3), data: { label: 'wk_s2_results',            variant: 'table' } },
   { id: 'buildsessions', type: 'diagram', position: pos(4, 1), data: { label: 'Build Sessions',         variant: 'process' } },
   { id: 'tse',           type: 'diagram', position: pos(5, 1), data: { label: 'tse_sessions',           variant: 'table' } },
   { id: 'buildresults',  type: 'diagram', position: pos(5, 3), data: { label: 'Build Results',          variant: 'process' } },

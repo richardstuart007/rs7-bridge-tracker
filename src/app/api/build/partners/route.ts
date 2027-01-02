@@ -1,12 +1,13 @@
 ﻿import { NextResponse } from 'next/server'
-import { buildAllPartnerStats } from '@/src/lib/actions/players'
+import { countPartners } from '@/src/lib/actions/players'
 import { logPipelineStep, resolvePipRunId } from '@/src/lib/actions/pipelineLog'
 import { cronStart, cronEnd, cronFail } from '@/src/lib/actions/cronTrace'
+import { PIPELINE_STEPS } from '@/src/lib/constants'
 
 const ROUTE = 'build/partners'
 
 //----------------------------------------------------------------------------------
-//  run — reads the tpa_partners count via buildAllPartnerStats(), logs it as
+//  run — reads the tpa_partners count via countPartners(), logs it as
 //  pipeline step 3 under the day's current run_id, and returns { pairs } as JSON
 //  (500 with { error } on failure)
 //----------------------------------------------------------------------------------
@@ -14,9 +15,9 @@ async function run(): Promise<NextResponse> {
   await cronStart(ROUTE)
   const t0 = Date.now()
   try {
-    const { pairs } = await buildAllPartnerStats()
+    const { pairs } = await countPartners()
     await logPipelineStep({
-      run_id: await resolvePipRunId(false), step: 3, step_name: 'Build Partners',
+      run_id: await resolvePipRunId(false), step: PIPELINE_STEPS.partners, step_name: 'Build Partners',
       output_table: 'tpa_partners', output_recs: pairs,
       duration_ms: Date.now() - t0
     })

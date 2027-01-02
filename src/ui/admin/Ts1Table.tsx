@@ -2,7 +2,7 @@
 
 //==============================================================================================
 //  1) DESCRIPTION
-//    Ts1Table — the ts1_sessions tab of the Build Data Viewer. Fetches /api/scrape/ts1 on
+//    Ts1Table — the wk_s1_sessions tab of the Build Data Viewer. Fetches /api/scrape/ts1 on
 //    mount, filters the rows in-browser via per-column filter controls, and renders them in a
 //    shared DataTable; clicking a row publishes its run_id to the cross-tab shared filters.
 //
@@ -90,7 +90,7 @@ export default function Ts1Table({ sharedFilters, onKeyClick }: {
     <div className='space-y-4'>
       {error && <p className='text-sm text-red-600'>{error}</p>}
       <div className='rounded border border-gray-200 p-3'>
-        <SectionHeader label='ts1_sessions' shown={filteredRows.length} total={sessions.length} loading={loading}>
+        <SectionHeader label='wk_s1_sessions' shown={filteredRows.length} total={sessions.length} loading={loading}>
           <MyButton onClick={load} disabled={loading}
             overrideClass='rounded bg-gray-100 border border-gray-300 px-2 py-0.5 text-xs hover:bg-gray-200 disabled:opacity-50 text-gray-700 h-auto md:h-auto'>
             {loading ? 'Loading…' : 'Refresh'}

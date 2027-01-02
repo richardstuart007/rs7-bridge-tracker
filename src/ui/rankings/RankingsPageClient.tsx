@@ -47,12 +47,14 @@ import { myMergeClasses } from 'rs7-shared/MyMergeClasses'
 import {
   BACK_KEY, SCORING_TYPES, ROWS_PER_PAGE, FILTER_DEBOUNCE_MS, WIDTH_SESSIONS_MIN, WIDTH_SCORING, WIDTH_NZB, WIDTH_PAID,
   WIDTH_TOURNAMENT_TYPE,
-  MIN_RANKING_SESSIONS_MP, MIN_RANKING_SESSIONS_VP, MIN_RANKING_SESSIONS_XIMP,
-  MIN_RANKING_SESSIONS_PARTNER_MP, MIN_RANKING_SESSIONS_PARTNER_VP, MIN_RANKING_SESSIONS_PARTNER_XIMP,
+  RANKING_SESSIONS_MIN_OPTIONS, RANKING_SESSIONS_MIN_OPTIONS_XIMP,
+  RANKING_SESSIONS_MIN_OPTIONS_PARTNER, RANKING_SESSIONS_MIN_OPTIONS_PARTNER_XIMP,
+  RANKING_DEFAULT_SCORE_TYPE, PLAYER_SEARCH_MIN_LETTERS, PLAYER_SEARCH_CLOSE_DELAY_MS, IS_DEV, TOURNAMENT_GROUPS, TOURNAMENT_GROUP_ALL,
   SESSION_STORAGE_PREFIX, STATS_PERIOD_ALL, STATS_PERIOD_RECENT, RANKING_RECENT_MONTHS
 } from '@/src/lib/constants'
+import { playersDefaultMinFor, partnersDefaultMinFor } from '@/src/lib/rankingDefaults'
 
-interface PlayerRow {
+type PlayerRow = {
   pl_plid: number
   pl_name: string
   pl_player_nzb: number
@@ -64,7 +66,7 @@ interface PlayerRow {
   cl_club: string | null
 }
 
-interface PartnershipRow {
+type PartnershipRow = {
   pa_paid: number
   a2_sessions: number
   a2_score_avg: number
@@ -77,7 +79,7 @@ interface PartnershipRow {
   pl_player_nzb2: number
 }
 
-interface PlayerSearchRow {
+type PlayerSearchRow = {
   pl_plid: number
   pl_name: string
   pl_grade: string
@@ -115,7 +117,7 @@ export function HeaderTypeahead({ placeholder, onSelect, onClear, inputClass = '
   useEffect(() => {
     const t = value.trim()
     if (skipSearchRef.current) { skipSearchRef.current = false; return }
-    if (t.length < 2) { setSuggestions([]); setOpen(false); return }
+    if (t.length < PLAYER_SEARCH_MIN_LETTERS) { setSuggestions([]); setOpen(false); return }
     const timer = setTimeout(async () => {
       setSearching(true)
       try {
@@ -123,7 +125,7 @@ export function HeaderTypeahead({ placeholder, onSelect, onClear, inputClass = '
         setSuggestions(rows as PlayerSearchRow[])
         setOpen(true)
       } catch { /* ignore */ } finally { setSearching(false) }
-    }, 250)
+    }, FILTER_DEBOUNCE_MS)
     return () => clearTimeout(timer)
   }, [value])
 
@@ -141,7 +143,7 @@ export function HeaderTypeahead({ placeholder, onSelect, onClear, inputClass = '
         value={value}
         onChange={e => { setValue(e.target.value); if (!e.target.value.trim()) clear() }}
         onFocus={() => { if (suggestions.length > 0) setOpen(true) }}
-        onBlur={() => setTimeout(() => setOpen(false), 150)}
+        onBlur={() => setTimeout(() => setOpen(false), PLAYER_SEARCH_CLOSE_DELAY_MS)}
         placeholder={placeholder}
         overrideClass={inputCls}
         autoComplete='off'
@@ -174,11 +176,10 @@ export function HeaderTypeahead({ placeholder, onSelect, onClear, inputClass = '
   )
 }
 
-type Group  = 'A' | 'B' | 'C' | 'all'
+type Group  = (typeof TOURNAMENT_GROUPS)[number] | typeof TOURNAMENT_GROUP_ALL
 type TabId = 'players' | 'partnerships'
 type Period = typeof STATS_PERIOD_ALL | typeof STATS_PERIOD_RECENT
 
-const IS_DEV = process.env.NEXT_PUBLIC_APPENV_ISDEV === 'true'
 const SESSION_KEY = `${SESSION_STORAGE_PREFIX}rankings_state`
 const PERIOD_CHOICES: { value: Period; label: string }[] = [
   { value: STATS_PERIOD_ALL,    label: 'All time' },
@@ -190,7 +191,7 @@ const RANKING_TABS: { value: TabId; label: string }[] = [
 ]
 
 //
-//  Session-min dropdown options, per scoring type — MP and VP share the same
+//  Session-min dropdown options (constants.ts), per scoring type — MP and VP share the same
 //  MIN_RANKING_SESSIONS_* value today so one list serves both; XIMP sessions are far rarer so it
 //  gets its own much lower list. Keeps the dropdown's lowest option aligned with the floor
 //  statsCompute.ts actually ranks from, so every visible row always has a real rank. Partnerships
@@ -198,37 +199,23 @@ const RANKING_TABS: { value: TabId; label: string }[] = [
 //  same two people play together, so it accumulates sessions far slower than an individual
 //  player does (confirmed against local data: ~2-5% of partnerships ever reach the player floor).
 //
-const SESSIONS_MIN_OPTIONS_STANDARD = [MIN_RANKING_SESSIONS_MP, 50, 100, 200]
-const SESSIONS_MIN_OPTIONS_XIMP = [MIN_RANKING_SESSIONS_XIMP, 3, 5]
-const PARTNER_SESSIONS_MIN_OPTIONS_STANDARD = [MIN_RANKING_SESSIONS_PARTNER_MP, 20, 50]
-const PARTNER_SESSIONS_MIN_OPTIONS_XIMP = [MIN_RANKING_SESSIONS_PARTNER_XIMP, 3, 5]
 const SEL_CLS = 'w-full rounded border border-gray-300 px-1 py-0.5 text-xs font-normal'
 
 //----------------------------------------------------------------------------------------------
-//  playersSessionsMinOptionsFor / playersDefaultMinFor — scoring-type-specific dropdown options
-//  and default for the Players tab, matching statsCompute.ts's per-scoring
+//  playersSessionsMinOptionsFor — scoring-type-specific dropdown options for the Players tab
+//  (default: playersDefaultMinFor), matching statsCompute.ts's per-scoring
 //  MIN_RANKING_SESSIONS_* floor
 //----------------------------------------------------------------------------------------------
 function playersSessionsMinOptionsFor(score_type: string): number[] {
-  return score_type === 'XIMP' ? SESSIONS_MIN_OPTIONS_XIMP : SESSIONS_MIN_OPTIONS_STANDARD
-}
-function playersDefaultMinFor(score_type: string): number {
-  if (score_type === 'MP') return MIN_RANKING_SESSIONS_MP
-  if (score_type === 'VP') return MIN_RANKING_SESSIONS_VP
-  return MIN_RANKING_SESSIONS_XIMP
+  return score_type === 'XIMP' ? RANKING_SESSIONS_MIN_OPTIONS_XIMP : RANKING_SESSIONS_MIN_OPTIONS
 }
 
 //----------------------------------------------------------------------------------------------
-//  partnersSessionsMinOptionsFor / partnersDefaultMinFor — same idea for the Partnerships tab,
+//  partnersSessionsMinOptionsFor — same idea for the Partnerships tab,
 //  matching statsCompute.ts's per-scoring MIN_RANKING_SESSIONS_PARTNER_* floor
 //----------------------------------------------------------------------------------------------
 function partnersSessionsMinOptionsFor(score_type: string): number[] {
-  return score_type === 'XIMP' ? PARTNER_SESSIONS_MIN_OPTIONS_XIMP : PARTNER_SESSIONS_MIN_OPTIONS_STANDARD
-}
-function partnersDefaultMinFor(score_type: string): number {
-  if (score_type === 'MP') return MIN_RANKING_SESSIONS_PARTNER_MP
-  if (score_type === 'VP') return MIN_RANKING_SESSIONS_PARTNER_VP
-  return MIN_RANKING_SESSIONS_PARTNER_XIMP
+  return score_type === 'XIMP' ? RANKING_SESSIONS_MIN_OPTIONS_PARTNER_XIMP : RANKING_SESSIONS_MIN_OPTIONS_PARTNER
 }
 
 //----------------------------------------------------------------------------------------------
@@ -276,10 +263,10 @@ export default function RankingsPageClient() {
   //  Set while a multi-select's options load, so filling it doesn't reset the restored page
   //
   const skipPlayersResetRef = useRef(false)
-  const [score_type, setScore_type] = useState<(typeof SCORING_TYPES)[number]>(saved?.score_type ?? 'MP')
-  const [playersMin, setPlayersMin] = useState<number>(saved?.playersMin ?? playersDefaultMinFor(saved?.score_type ?? 'MP'))
-  const [partnersMin, setPartnersMin] = useState<number>(saved?.partnersMin ?? partnersDefaultMinFor(saved?.score_type ?? 'MP'))
-  const [group, setGroup] = useState<Group>(saved?.group ?? 'all')
+  const [score_type, setScore_type] = useState<(typeof SCORING_TYPES)[number]>(saved?.score_type ?? RANKING_DEFAULT_SCORE_TYPE)
+  const [playersMin, setPlayersMin] = useState<number>(saved?.playersMin ?? playersDefaultMinFor(saved?.score_type ?? RANKING_DEFAULT_SCORE_TYPE))
+  const [partnersMin, setPartnersMin] = useState<number>(saved?.partnersMin ?? partnersDefaultMinFor(saved?.score_type ?? RANKING_DEFAULT_SCORE_TYPE))
+  const [group, setGroup] = useState<Group>(saved?.group ?? TOURNAMENT_GROUP_ALL)
   const [period, setPeriod] = useState<Period>(saved?.period === STATS_PERIOD_RECENT ? STATS_PERIOD_RECENT : STATS_PERIOD_ALL)
   const [players, setPlayers] = useState<PlayerRow[]>([])
   const [playersTotalPages, setPlayersTotalPages] = useState(1)
@@ -417,8 +404,9 @@ export default function RankingsPageClient() {
     //
     //  Each pill's group value and MyButton class, computed here rather than in the JSX
     //
-    const groupPills = (['All', 'A', 'B', 'C'] as const).map(g => {
-      const val: Group = g === 'All' ? 'all' : g
+    const groups: Group[] = [TOURNAMENT_GROUP_ALL, ...TOURNAMENT_GROUPS]
+    const groupPills = groups.map(val => {
+      const g = val === TOURNAMENT_GROUP_ALL ? 'All' : val
       const cls = `h-auto md:h-auto px-2 md:px-2 py-0.5 rounded-none text-xs ${group === val ? 'bg-blue-600 hover:bg-blue-600 text-white' : 'bg-white hover:bg-gray-50 text-gray-700'}`
       return { g, val, cls }
     })

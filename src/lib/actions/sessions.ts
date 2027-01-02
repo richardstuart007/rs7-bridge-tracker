@@ -163,14 +163,14 @@ export async function getSessionsByYear(year: number | null) {
 //  getSessionById — the tse_sessions row for se_seid plus its club name cl_club (1:1
 //  join to tcl_clubs on se_club_nzb), or null
 //----------------------------------------------------------------------------------
-export async function getSessionById(seId: number) {
+export async function getSessionById(seid: number) {
   const result = await table_query({
     caller: 'getSessionById',
     table: 'tse_sessions',
     query: `SELECT * FROM tse_sessions
             LEFT JOIN tcl_clubs ON cl_club_nzb = se_club_nzb
             WHERE se_seid = $1`,
-    params: [seId]
+    params: [seid]
   })
   if (!result.ok) {
     write_logging({ lg_functionname: 'getSessionById', lg_caller: 'getSessionById', lg_msg: 'Failed to fetch session by seid: ' + result.error, lg_severity: 'E' })
@@ -253,10 +253,10 @@ export type EventRoundRow = {
 //----------------------------------------------------------------------------------
 //  getEventRounds — every session of the event a session belongs to (same se_date,
 //  se_club_nzb and se_event_name), in se_run_id order, which is round order
-//  Params: seId — any session of the event
+//  Params: seid — any session of the event
 //  Returns: EventRoundRow per session, the summary included; [] on failure
 //----------------------------------------------------------------------------------
-export async function getEventRounds(seId: number): Promise<EventRoundRow[]> {
+export async function getEventRounds(seid: number): Promise<EventRoundRow[]> {
   const result = await table_query({
     caller: 'getEventRounds',
     table: 'tse_sessions',
@@ -268,7 +268,7 @@ export async function getEventRounds(seId: number): Promise<EventRoundRow[]> {
                          AND e.se_event_name = s.se_event_name
       WHERE s.se_seid = $1
       ORDER BY e.se_run_id`,
-    params: [seId]
+    params: [seid]
   })
   if (!result.ok) {
     write_logging({ lg_functionname: 'getEventRounds', lg_caller: 'getEventRounds', lg_msg: 'Failed to fetch the rounds of an event: ' + result.error, lg_severity: 'E' })

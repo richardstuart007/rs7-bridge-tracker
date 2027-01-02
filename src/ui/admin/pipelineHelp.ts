@@ -102,7 +102,7 @@ const COPY_LINES = [
   '3. It then compares both sides and shows any table that failed. That table may be missing or incomplete on prod: fix the problem, then copy it again.',
   '',
   'Copied: tpl_players, tse_sessions, tre_results, tpa_partners, ta1_player_stats, ta2_partner_stats, tcl_clubs, tgr_grades, trk_ranks, tet_event_types, tpip_pipelinelog.',
-  'Not copied: ts1_sessions and ts2_results (staging) and xlg_logging (logs). Prod does not need them.',
+  'Not copied: wk_s1_sessions and wk_s2_results (staging) and xlg_logging (logs). Prod does not need them.',
 ]
 
 //

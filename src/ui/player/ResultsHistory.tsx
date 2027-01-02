@@ -12,7 +12,7 @@
 //
 //    Parameters (ResultsHistoryTable):
 //      history     — what useResultsHistoryFilters returned
-//      playerId    — the page's player (pl_plid): session links carry ?plid= for it
+//      plid        — the page's player (pl_plid): session links carry ?plid= for it
 //      showPartner — false on the partnership page (every row has the same partner)
 //
 //    Parameters (ExportAllButton):
@@ -55,34 +55,31 @@ import { isSelectionFiltering, SELECTION_ALL, serializeSelection } from 'rs7-sha
 import {
   BACK_KEY, ROWS_PER_PAGE, SCORING_TYPES, TABLE_MIN_HEIGHT_PX,
   WIDTH_RUN_ID, WIDTH_DATE, WIDTH_DAY_OF_WEEK, WIDTH_PLID, WIDTH_NAME, WIDTH_CLUB, WIDTH_TOURNAMENT_TYPE,
-  WIDTH_EVENT_TYPE, WIDTH_SCORING, WIDTH_IS_SUMMARY
+  WIDTH_EVENT_TYPE, WIDTH_SCORING, WIDTH_IS_SUMMARY, IS_DEV, TOURNAMENT_GROUPS
 } from '@/src/lib/constants'
 
-export interface ResultRow {
-  session_id:         number
-  run_id:             number
-  date:               string
-  day_of_week:        string
-  score_type:         string
-  session_name:       string
-  club:               string   // the club name (tcl_clubs.cl_club)
-  club_nzb:           number
-  tournament:         string
-  event_type:         string
-  is_summary:         boolean | null
-  se_data_code:       string | null   // DATA_CODE_GOOD, or why the session is bad data; null not checked
-  percentage:         number | null
-  vp:                 number | null
-  ximp:               number | null
-  partner_id:         number
-  partner_name:       string
-  partner_player_nzb: number | null
-  place:              number   // place in the session, ties shared (RANK)
-  pairs:              number   // pairs in the session
+export type ResultRow = {
+  se_seid:        number
+  se_run_id:      number
+  se_date:        string
+  se_day_of_week: string
+  se_score_type:  string
+  se_event_name:  string
+  cl_club:        string
+  se_club_nzb:    number
+  se_tournament:  string
+  se_event_type:  string
+  se_is_summary:  boolean | null
+  se_data_code:   string | null   // DATA_CODE_GOOD, or why the session is bad data; null not checked
+  re_score_value: number | null
+  plid2:          number          // the partner
+  pl_name2:       string
+  pl_player_nzb2: number | null
+  place:          number          // place in the session, ties shared (RANK)
+  pairs:          number          // pairs in the session
 }
 
-const IS_DEV = process.env.NEXT_PUBLIC_APPENV_ISDEV === 'true'
-const TOURNAMENT_TYPES = ['A', 'B', 'C']
+const TOURNAMENT_TYPES: string[] = [...TOURNAMENT_GROUPS]
 const EXPORT_BUTTON_CLASS = 'text-xs rounded border border-gray-300 bg-white px-2 py-0.5 hover:bg-gray-50 text-gray-700 h-auto md:h-auto'
 
 type SummaryFilter = 'all' | 'summary' | 'session'
@@ -93,9 +90,8 @@ type ScoreTypeFilter = 'all' | (typeof SCORING_TYPES)[number]
 //  Params: r — the result row
 //  Returns: the score
 //----------------------------------------------------------------------------------------------
-export function resultScoreValue(r: Pick<ResultRow, 'score_type' | 'percentage' | 'vp' | 'ximp'>): number {
-  const raw = r.score_type === 'VP' ? r.vp : r.score_type === 'XIMP' ? r.ximp : r.percentage
-  const value = parseFloat(String(raw ?? 0))
+export function resultScoreValue(r: Pick<ResultRow, 're_score_value'>): number {
+  const value = parseFloat(String(r.re_score_value ?? 0))
   return value
 }
 
@@ -121,7 +117,7 @@ export function useResultsHistoryFilters(results: ResultRow[], storageKey: strin
   const [filter_date_from,   setFilter_date_from]   = useState('')
   const [filter_day_of_week, setFilter_day_of_week] = useState('')
   const [filter_plid,        setFilter_plid]        = useState<Set<number>>(new Set())
-  const [filter_name,        setFilter_name]        = useState('')
+  const [filter_event_name,        setFilter_event_name]        = useState('')
   const [filter_club_nzb,    setFilter_club_nzb]    = useState<Set<string>>(new Set())
   const [clubOptions,        setClubOptions]        = useState<string[]>([])
   const [filter_tournament,  setFilter_tournament]  = useState<Set<string>>(new Set(TOURNAMENT_TYPES))
@@ -140,7 +136,7 @@ export function useResultsHistoryFilters(results: ResultRow[], storageKey: strin
       if (s.filter_run_id)      setFilter_run_id(s.filter_run_id as string)
       if (s.filter_date_from)   setFilter_date_from(s.filter_date_from as string)
       if (s.filter_day_of_week) setFilter_day_of_week(s.filter_day_of_week as string)
-      if (s.filter_name)        setFilter_name(s.filter_name as string)
+      if (s.filter_event_name)        setFilter_event_name(s.filter_event_name as string)
       if (Array.isArray(s.filter_tournament) && s.filter_tournament.length) setFilter_tournament(new Set(s.filter_tournament as string[]))
       if (s.filter_is_summary)  setFilter_is_summary(s.filter_is_summary as SummaryFilter)
       if (s.filter_score_type)  setFilter_score_type(s.filter_score_type as ScoreTypeFilter)
@@ -154,15 +150,15 @@ export function useResultsHistoryFilters(results: ResultRow[], storageKey: strin
     if (!restoredRef.current) return
     try {
       sessionStorage.setItem(storageKey, JSON.stringify({
-        filter_run_id, filter_date_from, filter_day_of_week, filter_name,
+        filter_run_id, filter_date_from, filter_day_of_week, filter_event_name,
         filter_tournament: serializeSelection([...filter_tournament], TOURNAMENT_TYPES.length),
         filter_club_nzb: serializeSelection([...filter_club_nzb], clubOptions.length),
         filter_event_type: serializeSelection([...filter_event_type], eventTypeOptions.length),
-        filter_plid: serializeSelection([...filter_plid].map(String), new Set(results.map(r => r.partner_id)).size),
+        filter_plid: serializeSelection([...filter_plid].map(String), new Set(results.map(r => r.plid2)).size),
         filter_is_summary, filter_score_type, currentPage, itemsPerPage,
       }))
     } catch {}
-  }, [storageKey, filter_run_id, filter_date_from, filter_day_of_week, filter_name,
+  }, [storageKey, filter_run_id, filter_date_from, filter_day_of_week, filter_event_name,
       filter_tournament, filter_club_nzb, clubOptions.length, filter_event_type, eventTypeOptions.length, filter_plid, results,
       filter_is_summary, filter_score_type, currentPage, itemsPerPage])
 
@@ -174,9 +170,9 @@ export function useResultsHistoryFilters(results: ResultRow[], storageKey: strin
   const uniquePartners = useMemo(() => {
     const seen = new Map<number, { name: string; player_nzb: number | null; count: number }>()
     results.forEach(r => {
-      const entry = seen.get(r.partner_id)
+      const entry = seen.get(r.plid2)
       if (entry) entry.count++
-      else seen.set(r.partner_id, { name: r.partner_name, player_nzb: r.partner_player_nzb ?? null, count: 1 })
+      else seen.set(r.plid2, { name: r.pl_name2, player_nzb: r.pl_player_nzb2 ?? null, count: 1 })
     })
     const partners = [...seen.entries()]
       .map(([plid, { name, player_nzb, count }]) => ({ plid, name, player_nzb, count }))
@@ -186,7 +182,7 @@ export function useResultsHistoryFilters(results: ResultRow[], storageKey: strin
 
   // Initialise partners to all on load, or restore saved subset
   useEffect(() => {
-    const all = new Set(results.map(r => r.partner_id))
+    const all = new Set(results.map(r => r.plid2))
     const saved = savedRef.current?.filter_plid as string[] | typeof SELECTION_ALL | undefined
     if (Array.isArray(saved) && saved.length) {
       const valid = new Set(saved.map(Number).filter(id => all.has(id)))
@@ -197,33 +193,33 @@ export function useResultsHistoryFilters(results: ResultRow[], storageKey: strin
   }, [results])
 
   const filteredRows = useMemo(() => {
-    let rows = [...results].sort((a, b) => (a.date > b.date ? -1 : 1))
-    if (IS_DEV && filter_run_id) rows = rows.filter(r => String(r.run_id).includes(filter_run_id))
-    if (filter_date_from)         rows = rows.filter(r => r.date.slice(0, 10) >= filter_date_from)
-    if (filter_day_of_week)       rows = rows.filter(r => r.day_of_week === filter_day_of_week)
+    let rows = [...results].sort((a, b) => (a.se_date > b.se_date ? -1 : 1))
+    if (IS_DEV && filter_run_id) rows = rows.filter(r => String(r.se_run_id).includes(filter_run_id))
+    if (filter_date_from)         rows = rows.filter(r => r.se_date.slice(0, 10) >= filter_date_from)
+    if (filter_day_of_week)       rows = rows.filter(r => r.se_day_of_week === filter_day_of_week)
     if (filter_plid.size < uniquePartners.length)
-                                  rows = rows.filter(r => filter_plid.has(r.partner_id))
-    if (filter_score_type !== 'all') rows = rows.filter(r => r.score_type === filter_score_type)
-    if (filter_name)              rows = rows.filter(r => r.session_name.toLowerCase().includes(filter_name.toLowerCase()))
+                                  rows = rows.filter(r => filter_plid.has(r.plid2))
+    if (filter_score_type !== 'all') rows = rows.filter(r => r.se_score_type === filter_score_type)
+    if (filter_event_name)              rows = rows.filter(r => r.se_event_name.toLowerCase().includes(filter_event_name.toLowerCase()))
     if (isSelectionFiltering([...filter_club_nzb], clubOptions.length))
-                                  rows = rows.filter(r => filter_club_nzb.has(String(r.club_nzb)))
+                                  rows = rows.filter(r => filter_club_nzb.has(String(r.se_club_nzb)))
     if (isSelectionFiltering([...filter_tournament], TOURNAMENT_TYPES.length))
-                                  rows = rows.filter(r => filter_tournament.has((r.tournament ?? '').match(/[ABC]$/i)?.[0]?.toUpperCase() ?? ''))
+                                  rows = rows.filter(r => filter_tournament.has((r.se_tournament ?? '').match(/[ABC]$/i)?.[0]?.toUpperCase() ?? ''))
     if (isSelectionFiltering([...filter_event_type], eventTypeOptions.length))
-                                  rows = rows.filter(r => filter_event_type.has(r.event_type))
-    if (filter_is_summary === 'summary') rows = rows.filter(r => r.is_summary === true)
-    if (filter_is_summary === 'session') rows = rows.filter(r => r.is_summary !== true)
+                                  rows = rows.filter(r => filter_event_type.has(r.se_event_type))
+    if (filter_is_summary === 'summary') rows = rows.filter(r => r.se_is_summary === true)
+    if (filter_is_summary === 'session') rows = rows.filter(r => r.se_is_summary !== true)
     return rows
   }, [results, filter_run_id, filter_date_from, filter_day_of_week, filter_plid, uniquePartners.length,
-      filter_score_type, filter_name, filter_club_nzb, clubOptions.length, filter_tournament,
+      filter_score_type, filter_event_name, filter_club_nzb, clubOptions.length, filter_tournament,
       filter_event_type, eventTypeOptions.length, filter_is_summary])
 
   useEffect(() => { setCurrentPage(1) },
-    [filter_run_id, filter_date_from, filter_day_of_week, filter_plid, filter_score_type, filter_name,
+    [filter_run_id, filter_date_from, filter_day_of_week, filter_plid, filter_score_type, filter_event_name,
      filter_club_nzb, filter_tournament, filter_event_type, filter_is_summary])
 
   const hasFilter = !!((IS_DEV && filter_run_id) || filter_date_from || filter_day_of_week ||
-    filter_name ||
+    filter_event_name ||
     filter_plid.size < uniquePartners.length ||
     isSelectionFiltering([...filter_club_nzb], clubOptions.length) ||
     isSelectionFiltering([...filter_tournament], TOURNAMENT_TYPES.length) ||
@@ -236,8 +232,8 @@ export function useResultsHistoryFilters(results: ResultRow[], storageKey: strin
   function clearFilters() {
     setFilter_run_id('')
     setFilter_date_from(''); setFilter_day_of_week('')
-    setFilter_plid(new Set(results.map(r => r.partner_id)))
-    setFilter_name('')
+    setFilter_plid(new Set(results.map(r => r.plid2)))
+    setFilter_event_name('')
     setFilter_club_nzb(new Set(clubOptions))
     setFilter_tournament(new Set(TOURNAMENT_TYPES))
     setFilter_event_type(new Set(eventTypeOptions))
@@ -248,7 +244,7 @@ export function useResultsHistoryFilters(results: ResultRow[], storageKey: strin
     savedRef,
     filter_run_id, setFilter_run_id, filter_date_from, setFilter_date_from,
     filter_day_of_week, setFilter_day_of_week, filter_plid, setFilter_plid,
-    filter_name, setFilter_name, filter_club_nzb, setFilter_club_nzb, setClubOptions,
+    filter_event_name, setFilter_event_name, filter_club_nzb, setFilter_club_nzb, setClubOptions,
     filter_tournament, setFilter_tournament, filter_event_type, setFilter_event_type, setEventTypeOptions,
     filter_is_summary, setFilter_is_summary, filter_score_type, setFilter_score_type,
     currentPage, setCurrentPage, itemsPerPage, setItemsPerPage,
@@ -259,9 +255,9 @@ export function useResultsHistoryFilters(results: ResultRow[], storageKey: strin
 
 export type ResultsHistoryState = ReturnType<typeof useResultsHistoryFilters>
 
-export function ResultsHistoryTable({ history, playerId, showPartner }: {
+export function ResultsHistoryTable({ history, plid, showPartner }: {
   history: ResultsHistoryState
-  playerId: number
+  plid: number
   showPartner: boolean
 }) {
   const router = useRouter()
@@ -275,10 +271,10 @@ export function ResultsHistoryTable({ history, playerId, showPartner }: {
     .slice((h.currentPage - 1) * h.itemsPerPage, h.currentPage * h.itemsPerPage)
     .map(r => ({
       ...r,
-      dateText:  formatSessionDate(r.date, false),
+      dateText:  formatSessionDate(r.se_date, false),
       placeText: r.place ? `${r.place} / ${r.pairs}` : '—',
-      scoreText: formatScoreValue(r.score_type, resultScoreValue(r)),
-      isSummary: r.is_summary === true,
+      scoreText: formatScoreValue(r.se_score_type, resultScoreValue(r)),
+      isSummary: r.se_is_summary === true,
     }))
   const colSpan = 11 + (IS_DEV ? 1 : 0) - (showPartner ? 0 : 1)
   const isEmpty = h.filteredRows.length === 0
@@ -322,7 +318,7 @@ export function ResultsHistoryTable({ history, playerId, showPartner }: {
                 </td>
               )}
               <td className='py-1 pr-1'>
-                <FilterName value={h.filter_name} onChange={h.setFilter_name} placeholder='Search…' />
+                <FilterName value={h.filter_event_name} onChange={h.setFilter_event_name} placeholder='Search…' />
               </td>
               <td className='py-1 pr-1'>
                 <ClubSelect selected={h.filter_club_nzb} onChange={h.setFilter_club_nzb}
@@ -372,26 +368,26 @@ export function ResultsHistoryTable({ history, playerId, showPartner }: {
                 className='border-b border-gray-100 hover:bg-gray-50 cursor-pointer'
                 onClick={() => {
                   saveBackNav(BACK_KEY)
-                  router.push(`/session/${r.session_id}?plid=${playerId}`)
+                  router.push(`/session/${r.se_seid}?plid=${plid}`)
                 }}
               >
-                {IS_DEV && <td className='row-cell text-gray-400 text-xs font-mono'>{r.run_id}</td>}
+                {IS_DEV && <td className='row-cell text-gray-400 text-xs font-mono'>{r.se_run_id}</td>}
                 <td className='row-cell whitespace-nowrap'>{r.dateText}</td>
-                <td className='row-cell text-gray-500'>{r.day_of_week}</td>
+                <td className='row-cell text-gray-500'>{r.se_day_of_week}</td>
                 {showPartner && (
                   <td className='row-cell'>
-                    <Link href={`/player/${playerId}?partner=${r.partner_id}`}
+                    <Link href={`/player/${plid}?partner=${r.plid2}`}
                       className='text-blue-600 hover:underline'
                       onClick={e => { e.stopPropagation(); saveBackNav(BACK_KEY) }}>
-                      {r.partner_name}
+                      {r.pl_name2}
                     </Link>
                   </td>
                 )}
-                <td className='row-cell text-gray-500 text-xs'>{r.session_name}</td>
-                <td className='row-cell text-gray-500 text-xs'>{r.club}</td>
-                <td className='row-cell text-gray-500 text-xs'>{r.tournament}</td>
-                <td className='row-cell text-gray-500 text-xs'>{r.event_type}</td>
-                <td className='row-cell text-xs text-gray-500'>{r.score_type}</td>
+                <td className='row-cell text-gray-500 text-xs'>{r.se_event_name}</td>
+                <td className='row-cell text-gray-500 text-xs'>{r.cl_club}</td>
+                <td className='row-cell text-gray-500 text-xs'>{r.se_tournament}</td>
+                <td className='row-cell text-gray-500 text-xs'>{r.se_event_type}</td>
+                <td className='row-cell text-xs text-gray-500'>{r.se_score_type}</td>
                 <td className='row-cell'>
                   {r.isSummary && <span className='rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-700'>Summary</span>}
                   <BadDataBadge se_data_code={r.se_data_code} />
@@ -454,17 +450,17 @@ function buildResultsCSV(player: { pl_name: string; pl_player_nzb: number | null
   const dataRows = rows.map(r => [
     player.pl_name,
     player.pl_player_nzb ?? '',
-    r.run_id,
-    r.date.slice(0, 10),
-    r.day_of_week,
-    r.partner_name,
-    r.partner_player_nzb ?? '',
-    r.session_name,
-    r.club,
-    r.tournament,
-    r.event_type,
-    r.score_type,
-    r.is_summary === true ? 'Summary' : r.is_summary === null ? '?' : 'Session',
+    r.se_run_id,
+    r.se_date.slice(0, 10),
+    r.se_day_of_week,
+    r.pl_name2,
+    r.pl_player_nzb2 ?? '',
+    r.se_event_name,
+    r.cl_club,
+    r.se_tournament,
+    r.se_event_type,
+    r.se_score_type,
+    r.se_is_summary === true ? 'Summary' : r.se_is_summary === null ? '?' : 'Session',
     badDataReason(r.se_data_code),
     r.place ?? '',
     r.pairs ?? '',

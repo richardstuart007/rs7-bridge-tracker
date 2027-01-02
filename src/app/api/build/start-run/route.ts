@@ -6,7 +6,7 @@ const ROUTE = 'build/start-run'
 
 //----------------------------------------------------------------------------------
 //  run — the day's first cron: allocates the shared pip_run_id (MAX+1), truncates
-//  ts1_sessions/ts2_results, and writes the step-0 "Start Run" marker row. Every other
+//  wk_s1_sessions/wk_s2_results, and writes the step-0 "Start Run" marker row. Every other
 //  cron job of the day reuses this run_id. `to_date` (optional) is recorded on the
 //  step-0 row as the run's process-nothing-past cap. Returns { run_id } (500 on failure).
 //----------------------------------------------------------------------------------

@@ -3,7 +3,7 @@
 import { table_query } from 'rs7-shared/table_query'
 import { write_logging } from 'rs7-shared/write_logging'
 import {
-  TOURNAMENT_GROUP_SQL_EXPR, COUNTED_SESSION_SQL,
+  TOURNAMENT_GROUP_SQL_EXPR, TOURNAMENT_GROUP_ALL, COUNTED_SESSION_SQL,
   MIN_RANKING_SESSIONS_MP, MIN_RANKING_SESSIONS_VP, MIN_RANKING_SESSIONS_XIMP,
   MIN_RANKING_SESSIONS_PARTNER_MP, MIN_RANKING_SESSIONS_PARTNER_VP, MIN_RANKING_SESSIONS_PARTNER_XIMP,
   STATS_PERIOD_ALL, STATS_PERIOD_RECENT, RANKING_RECENT_MONTHS
@@ -60,7 +60,7 @@ function periodDateSql(period: string): string {
 //           the group (all period)
 //----------------------------------------------------------------------------------
 export async function computePlayerGroupStats(grp: string): Promise<{ inserted: number; inputRecs: number }> {
-  const isAll = grp === 'all'
+  const isAll = grp === TOURNAMENT_GROUP_ALL
   const inputResult = await table_query({
     caller: `statsCompute/player-${grp}-input`,
     table: 'tre_results',
@@ -93,7 +93,7 @@ export async function computePlayerGroupStats(grp: string): Promise<{ inserted: 
 //  Returns: the number of rows upserted
 //----------------------------------------------------------------------------------
 async function computePlayerGroupPeriodStats(grp: string, period: string): Promise<number> {
-  const isAll = grp === 'all'
+  const isAll = grp === TOURNAMENT_GROUP_ALL
   const caller = `statsCompute/player-${grp}-${period}`
 
   //
@@ -122,7 +122,7 @@ async function computePlayerGroupPeriodStats(grp: string, period: string): Promi
     query: `INSERT INTO ta1_player_stats
               (a1_plid, a1_group, a1_period, a1_score_type, a1_sessions, a1_score_avg, a1_score_stddev)
             SELECT u.plid,
-                   ${isAll ? "'all'" : '$2::varchar'},
+                   ${isAll ? `'${TOURNAMENT_GROUP_ALL}'` : '$2::varchar'},
                    $1::varchar,
                    se_score_type,
                    COUNT(*)::integer,
@@ -200,7 +200,7 @@ async function computePlayerGroupPeriodStats(grp: string, period: string): Promi
 //           the group (all period)
 //----------------------------------------------------------------------------------
 export async function computePartnerGroupStats(grp: string): Promise<{ inserted: number; inputRecs: number }> {
-  const isAll = grp === 'all'
+  const isAll = grp === TOURNAMENT_GROUP_ALL
   const inputResult = await table_query({
     caller: `statsCompute/partner-${grp}-input`,
     table: 'tre_results',
@@ -232,7 +232,7 @@ export async function computePartnerGroupStats(grp: string): Promise<{ inserted:
 //  Returns: the number of rows upserted
 //----------------------------------------------------------------------------------
 async function computePartnerGroupPeriodStats(grp: string, period: string): Promise<number> {
-  const isAll = grp === 'all'
+  const isAll = grp === TOURNAMENT_GROUP_ALL
   const caller = `statsCompute/partner-${grp}-${period}`
 
   //
@@ -259,7 +259,7 @@ async function computePartnerGroupPeriodStats(grp: string, period: string): Prom
     query: `INSERT INTO ta2_partner_stats
               (a2_paid, a2_group, a2_period, a2_score_type, a2_sessions, a2_score_avg, a2_score_stddev)
             SELECT re_paid,
-                   ${isAll ? "'all'" : '$2::varchar'},
+                   ${isAll ? `'${TOURNAMENT_GROUP_ALL}'` : '$2::varchar'},
                    $1::varchar,
                    se_score_type,
                    COUNT(*)::integer,

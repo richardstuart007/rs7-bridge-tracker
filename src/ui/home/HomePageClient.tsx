@@ -46,8 +46,9 @@ import {
   WIDTH_DAY_OF_WEEK, WIDTH_TOURNAMENT_TYPE, WIDTH_TOURNAMENT_NAME,
   WIDTH_NZB, WIDTH_RANK, WIDTH_GRADE, WIDTH_CLUB, WIDTH_RATING_MIN, WIDTH_A_POINTS_MIN,
   WIDTH_SESSIONS_MIN, WIDTH_MY_PLAYER, WIDTH_NAME, WIDTH_DATE, WIDTH_IS_SUMMARY, WIDTH_SCORING, WIDTH_RUN_ID,
-  SCORING_TYPES, SUMMARY_TYPES, DAYS_OF_WEEK, SESSION_STORAGE_PREFIX, APP_TITLE
+  SCORING_TYPES, SUMMARY_TYPES, DAYS_OF_WEEK, SESSION_STORAGE_PREFIX, APP_TITLE, IS_DEV, TOURNAMENT_GROUPS
 } from '@/src/lib/constants'
+import { nzbSessionUrl } from '@/src/lib/nzbSessionUrl'
 import MyPaginationFooter from 'rs7-shared/MyPaginationFooter'
 import { MyHelpField } from 'rs7-shared/MyHelpField'
 import { MyButton } from 'rs7-shared/MyButton'
@@ -59,7 +60,7 @@ import { useTabQueryState } from 'rs7-shared/useTabQueryState'
 import RankingsPageClient from '@/src/ui/rankings/RankingsPageClient'
 import { HomeStart } from '@/src/ui/home/HomeStart'
 
-interface PlayerRow {
+type PlayerRow = {
   pl_plid: number
   pl_player_nzb: number | null
   pl_name: string
@@ -70,13 +71,12 @@ interface PlayerRow {
   pl_rating: number
   pl_a_points: number
   a1_sessions: number
-  a1_avg_pct: number
+  a1_score_avg: number
 }
 
-const TOURNAMENT_TYPES = ['A', 'B', 'C']
+const TOURNAMENT_TYPES: string[] = [...TOURNAMENT_GROUPS]
 
 const SESSION_KEY = `${SESSION_STORAGE_PREFIX}home_state`
-const IS_DEV = process.env.NEXT_PUBLIC_APPENV_ISDEV === 'true'
 
 //----------------------------------------------------------------------------------
 //  loadSaved — the parsed home-page state from sessionStorage, or null when absent
@@ -98,7 +98,7 @@ export default function HomePageClient() {
   const rankingsOpened = openedTabs.has('rankings')
 
   // ── Option counts for filter comparisons (populated via onOptionsLoaded callbacks) ──
-  const [fTournamentTypes, setFTournamentTypes] = useState<Set<string>>(new Set(TOURNAMENT_TYPES))
+  const [filter_tournament, setFilter_tournament] = useState<Set<string>>(new Set(TOURNAMENT_TYPES))
   const [sessClubOptions,   setSessClubOptions]   = useState<string[]>([])
   const [rankOptions,       setRankOptions]       = useState<string[]>([])
   const [gradeOptions,      setGradeOptions]      = useState<string[]>([])
@@ -235,7 +235,7 @@ export default function HomePageClient() {
   // Reset to page 1 whenever a session filter changes
   useEffect(() => {
     if (restoredRef.current) setSessionPage(1)
-  }, [filter_run_id, filter_date_from, filter_day_of_week, filter_score_type, filter_se_event_name, fTournamentTypes, filter_se_club_nzb, filter_is_summary])
+  }, [filter_run_id, filter_date_from, filter_day_of_week, filter_score_type, filter_se_event_name, filter_tournament, filter_se_club_nzb, filter_is_summary])
 
   // ── Players: fetch only the current page from the server (debounced) ──
   useEffect(() => {
@@ -259,6 +259,7 @@ export default function HomePageClient() {
 
           const r = await fetch(`/api/admin/players?${params.toString()}`)
           const data = await r.json()
+          if (!r.ok) throw new Error(data.error)
           setPlayers(data.rows as PlayerRow[])
           setPlayersTotalPages(data.totalPages ?? 1)
           setPlayersTotalCount(data.totalCount ?? 0)
@@ -286,7 +287,7 @@ export default function HomePageClient() {
             name: filter_se_event_name || undefined,
             club_nzb: isSelectionFiltering([...filter_se_club_nzb], sessClubOptions.length) ? [...filter_se_club_nzb].map(Number) : undefined,
             summaryTypes: isSelectionFiltering([...filter_is_summary], SUMMARY_TYPES.length) ? [...filter_is_summary] : undefined,
-            tournamentTypes: isSelectionFiltering([...fTournamentTypes], TOURNAMENT_TYPES.length) ? [...fTournamentTypes] : undefined,
+            tournamentTypes: isSelectionFiltering([...filter_tournament], TOURNAMENT_TYPES.length) ? [...filter_tournament] : undefined,
           })
           setSessions(rows)
           setSessionsTotalPages(totalPages)
@@ -296,7 +297,7 @@ export default function HomePageClient() {
     }, FILTER_DEBOUNCE_MS)
     return () => clearTimeout(timer)
   }, [sessionsOpened, filter_run_id, filter_date_from, filter_day_of_week, filter_score_type, filter_se_event_name, filter_se_club_nzb, sessClubOptions.length,
-      filter_is_summary, fTournamentTypes, sessionPage, sessionItemsPerPage])
+      filter_is_summary, filter_tournament, sessionPage, sessionItemsPerPage])
 
   //
   //  Sessions tab: the Run ID column shows only locally; dates without the weekday (the Day
@@ -424,7 +425,7 @@ export default function HomePageClient() {
                     </tr>
                   </thead>
                   <tbody>
-                    {players.map(({ pl_plid, pl_name, pl_player_nzb, pl_rank, pl_grade, cl_club, pl_rating, pl_a_points, a1_avg_pct, a1_sessions }) => (
+                    {players.map(({ pl_plid, pl_name, pl_player_nzb, pl_rank, pl_grade, cl_club, pl_rating, pl_a_points, a1_score_avg, a1_sessions }) => (
                       <tr key={pl_plid}
                         className='border-b border-gray-100 hover:bg-gray-50 cursor-pointer'
                         onClick={() => {
@@ -439,7 +440,7 @@ export default function HomePageClient() {
                         <td className='row-cell text-gray-500'>{cl_club || '—'}</td>
                         <td className='row-cell text-right text-gray-700 font-mono text-xs'>{parseFloat(String(pl_rating)).toFixed(2)}</td>
                         <td className='row-cell text-right text-gray-700 font-mono text-xs'>{parseFloat(String(pl_a_points)).toFixed(2)}</td>
-                        <td className='row-cell text-right font-medium'>{parseFloat(String(a1_avg_pct)).toFixed(2)}%</td>
+                        <td className='row-cell text-right font-medium'>{parseFloat(String(a1_score_avg)).toFixed(2)}%</td>
                         <td className='row-cell text-right text-gray-600'>{a1_sessions}</td>
                         <td className='row-cell'>
                           <span className='flex justify-center'><MyPlayerStar plid={pl_plid} name={pl_name} /></span>
@@ -501,7 +502,7 @@ export default function HomePageClient() {
                     <StringMultiSelect options={DAYS_OF_WEEK} selected={filter_day_of_week} onChange={setFilter_day_of_week} overrideClass={WIDTH_DAY_OF_WEEK} />
                   </td>
                   <td className='py-1 pr-2'>
-                    <StringMultiSelect options={TOURNAMENT_TYPES} selected={fTournamentTypes} onChange={setFTournamentTypes} overrideClass={WIDTH_TOURNAMENT_TYPE} />
+                    <StringMultiSelect options={TOURNAMENT_TYPES} selected={filter_tournament} onChange={setFilter_tournament} overrideClass={WIDTH_TOURNAMENT_TYPE} />
                   </td>
                   <td className='py-1 pr-2'>
                     <ScoreTypeMultiSelect selected={filter_score_type} onChange={setFilter_score_type} />
@@ -541,7 +542,7 @@ export default function HomePageClient() {
                   >
                     {IS_DEV && (
                       <td className='row-cell font-mono text-xs text-gray-400'>
-                        <a href={`https://www.nzbridge.co.nz/results.html?run_id=${s.se_run_id}`}
+                        <a href={nzbSessionUrl(s.se_run_id)}
                            target='_blank' rel='noopener noreferrer'
                            className='text-blue-600 hover:underline'
                            onClick={e => e.stopPropagation()}>

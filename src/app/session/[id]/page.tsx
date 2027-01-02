@@ -36,7 +36,7 @@ export default async function SessionPage({ params }: PageProps) {
     <div className='w-full max-w-[1920px] px-4 py-6 space-y-4'>
       <AppHeader />
       <Suspense fallback={<div className='text-sm text-gray-500 py-8 text-center'>Loading…</div>}>
-        <SessionPageClient sessionId={parseInt(id, 10)} />
+        <SessionPageClient seid={parseInt(id, 10)} />
       </Suspense>
     </div>
   )

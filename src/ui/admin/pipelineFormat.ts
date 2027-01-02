@@ -1,7 +1,7 @@
 //==============================================================================================
 //  1) DESCRIPTION
 //    formatPipDate — a pip_created timestamp as "YYYY/MM/DD HH:MM:SS" (24-hour, local time).
-//    Shared by the Pipeline page's tabs, as are the step names and numbers below it.
+//    Shared by the Pipeline page's tabs, as are the step names below it.
 //
 //    Parameters:
 //      value — the timestamp
@@ -9,6 +9,8 @@
 //    Returns:
 //      the formatted text
 //==============================================================================================
+
+import { PIPELINE_STEPS } from '@/src/lib/constants'
 
 export function formatPipDate(value: string): string {
   const d = new Date(value)
@@ -21,14 +23,13 @@ export function formatPipDate(value: string): string {
 }
 
 //
-//  START_STEP — the pip_step of Start Run
-//
-export const START_STEP = 0
-
-//
 //  PIPELINE_STEP_LABELS — the name of each pip_step in tpip_pipelinelog
 //
 export const PIPELINE_STEP_LABELS: Record<number, string> = {
-  0: 'Start Run', 1: 'AKBC', 2: 'Tracked Players', 3: 'Build Partners',
-  4: 'Player Stats', 5: 'Partner Stats',
+  [PIPELINE_STEPS.start]:        'Start Run',
+  [PIPELINE_STEPS.akbc]:         'AKBC',
+  [PIPELINE_STEPS.tracked]:      'Tracked Players',
+  [PIPELINE_STEPS.partners]:     'Build Partners',
+  [PIPELINE_STEPS.playerStats]:  'Player Stats',
+  [PIPELINE_STEPS.partnerStats]: 'Partner Stats',
 }

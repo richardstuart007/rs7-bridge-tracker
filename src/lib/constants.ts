@@ -7,6 +7,17 @@ import { SessionStorageKeyPrefix } from 'rs7-shared/constants'
 export const APP_TITLE = 'RS7_Bridge_Tracker'
 
 //
+//  Running on the user's own PC rather than the live site: shows the Run ID and partnership ID
+//  columns and the database badge, and allows the snapshot export, the page import and the tracked tick
+//
+export const IS_DEV = process.env.NEXT_PUBLIC_APPENV_ISDEV === 'true'
+
+//
+//  The answer from an address that only works when IS_DEV
+//
+export const LOCAL_ONLY_MESSAGE = 'Only available when the app runs locally'
+
+//
 //  This project's own sessionStorage sub-prefix, per rs7-shared/CONSUMING_PROJECTS.md's
 //  "Session Storage tab" section — every key this project writes directly (not via
 //  useBackNav/saveBackNav, which already prefix under rs7-shared's own rs7_shr_) must start
@@ -46,6 +57,11 @@ export const RECENT_FORM_SESSIONS = 20
 export const CHART_SMOOTHING_OPTIONS = [0, 5, 10, 20, 50]
 
 //
+//  Most date labels along the bottom of the performance graph
+//
+export const CHART_MAX_DATE_LABELS = 24
+
+//
 //  Fewest sessions a player needs before the Player Stats tab shows their Consistency label
 //
 export const CONSISTENCY_MIN_SESSIONS = 10
@@ -78,8 +94,10 @@ export const BACK_KEY = 'back_key_rs7_bridge_tracker'
 //  every other value). This default-to-'C' behavior is a pre-existing decision, surfaced here as
 //  a named constant (rather than a literal typed inline) so it's visible during a constants
 //  review, and shared from one place instead of being duplicated verbatim across files.
+//  TOURNAMENT_GROUP_ALL is the a1_group / a2_group value for every group together.
 //
 export const TOURNAMENT_GROUPS = ['A', 'B', 'C'] as const
+export const TOURNAMENT_GROUP_ALL = 'all'
 export const TOURNAMENT_DEFAULT_GROUP: (typeof TOURNAMENT_GROUPS)[number] = 'C'
 export const TOURNAMENT_GROUP_SQL_EXPR =
   `CASE WHEN RIGHT(se_tournament,1)='A' THEN 'A' WHEN RIGHT(se_tournament,1)='B' THEN 'B' ELSE '${TOURNAMENT_DEFAULT_GROUP}' END`
@@ -227,9 +245,33 @@ export const COUNTED_SESSION_SQL = `se_is_summary IS NOT TRUE AND COALESCE(se_da
 //  Sentinel s1_score_type/se_score_type value for a scraped score whose suffix isn't a recognized
 //  type (PCT/VP/XIMP). Used instead of silently dropping the row (pipelineScrape.ts's
 //  parseScore), so a session with an unhandled scoring format still lands in
-//  ts1_sessions/tse_sessions as visible, queryable data rather than vanishing with no trace.
+//  wk_s1_sessions/tse_sessions as visible, queryable data rather than vanishing with no trace.
 //
 export const UNKNOWN_SCORE_TYPE = 'UNK'
+
+//
+//  The pip_step of each pipeline step in tpip_pipelinelog. Stored in every logged row, so a number
+//  can't be changed without changing the rows already there
+//
+export const PIPELINE_STEPS = { start: 0, akbc: 1, tracked: 2, partners: 3, playerStats: 4, partnerStats: 5 } as const
+
+//
+//  How an AKBC import's pip_step_name starts; its dates follow. The History tab finds the days
+//  searched by it, so the same rule applies as for PIPELINE_STEPS
+//
+export const AKBC_IMPORT_STEP_NAME = 'Import AKBC'
+
+//
+//  Player search box: letters needed before it searches, and how long its list stays open after
+//  leaving the box, so a click on a name still counts
+//
+export const PLAYER_SEARCH_MIN_LETTERS = 2
+export const PLAYER_SEARCH_CLOSE_DELAY_MS = 150
+
+//
+//  Stands in for a missing NZ number when a pair is put in NZ number order, so that player comes last
+//
+export const NO_PLAYER_NZB_SORT_VALUE = 2147483647
 
 //
 //  Row cap for the player-search server action (players.ts)
@@ -338,6 +380,11 @@ export const FILTER_DEBOUNCE_MS = 300
 export const SCORING_TYPES = ['MP', 'VP', 'XIMP'] as const
 
 //
+//  The scoring type Rankings starts on
+//
+export const RANKING_DEFAULT_SCORE_TYPE: (typeof SCORING_TYPES)[number] = 'MP'
+
+//
 //  se_day_of_week values — single source of truth so it isn't hand-typed at every filter call
 //  site (Home Sessions tab, PlayerPageClient/PartnersTable's FilterDayOfWeek)
 //
@@ -363,6 +410,16 @@ export const MIN_RANKING_SESSIONS_XIMP = 1
 export const MIN_RANKING_SESSIONS_PARTNER_MP = 10
 export const MIN_RANKING_SESSIONS_PARTNER_VP = 10
 export const MIN_RANKING_SESSIONS_PARTNER_XIMP = 1
+
+//
+//  Rankings' minimum-sessions choices, per scoring type — MP and VP share the same floor today so
+//  one list serves both. The lowest choice is the floor statsCompute.ts ranks from, so every
+//  visible row has a real rank
+//
+export const RANKING_SESSIONS_MIN_OPTIONS = [MIN_RANKING_SESSIONS_MP, 50, 100, 200]
+export const RANKING_SESSIONS_MIN_OPTIONS_XIMP = [MIN_RANKING_SESSIONS_XIMP, 3, 5]
+export const RANKING_SESSIONS_MIN_OPTIONS_PARTNER = [MIN_RANKING_SESSIONS_PARTNER_MP, 20, 50]
+export const RANKING_SESSIONS_MIN_OPTIONS_PARTNER_XIMP = [MIN_RANKING_SESSIONS_PARTNER_XIMP, 3, 5]
 
 //
 //  Recognized session-summary types (Home Sessions tab's Summary filter — se_is_summary is a

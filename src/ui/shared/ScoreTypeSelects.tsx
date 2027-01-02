@@ -83,9 +83,9 @@ export function formatScoreValue(score_type: string, value: number | string | nu
 //  the starting choice for a player's partners or one partnership; the first of SCORING_TYPES
 //  on a tie or when there are none.
 //----------------------------------------------------------------------------------------------
-export function mostPlayedScoreType(results: { score_type: string; is_summary?: boolean | null; se_data_code?: string | null }[]): (typeof SCORING_TYPES)[number] {
+export function mostPlayedScoreType(results: { se_score_type: string; se_is_summary?: boolean | null; se_data_code?: string | null }[]): (typeof SCORING_TYPES)[number] {
   const counted = results.filter(isCountedResult)
-  const counts = SCORING_TYPES.map(s => counted.filter(r => r.score_type === s).length)
+  const counts = SCORING_TYPES.map(s => counted.filter(r => r.se_score_type === s).length)
   const mostPlayed = SCORING_TYPES[counts.indexOf(Math.max(...counts))]
   return mostPlayed
 }

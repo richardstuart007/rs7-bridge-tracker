@@ -30,16 +30,17 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { table_query } from 'rs7-shared/table_query'
 import { write_logging } from 'rs7-shared/write_logging'
-import { SCORING_TYPES, ROWS_PER_PAGE, STATS_PERIOD_ALL, STATS_PERIOD_RECENT } from '@/src/lib/constants'
+import { SCORING_TYPES, ROWS_PER_PAGE, STATS_PERIOD_ALL, STATS_PERIOD_RECENT, RANKING_DEFAULT_SCORE_TYPE, TOURNAMENT_GROUP_ALL } from '@/src/lib/constants'
+import { playersDefaultMinFor, partnersDefaultMinFor } from '@/src/lib/rankingDefaults'
 import { playerNameSearch } from '@/src/lib/playerName'
 
 export async function GET(request: NextRequest) {
   const { searchParams } = request.nextUrl
-  const playersMin = parseInt(searchParams.get('playersMin') ?? '5', 10)
-  const partnersMin = parseInt(searchParams.get('partnersMin') ?? '5', 10)
-  const scoreTypeParam = searchParams.get('score_type') ?? 'MP'
-  const score_type = (SCORING_TYPES as readonly string[]).includes(scoreTypeParam) ? scoreTypeParam : 'MP'
-  const group = searchParams.get('group') ?? 'C'
+  const scoreTypeParam = searchParams.get('score_type') ?? RANKING_DEFAULT_SCORE_TYPE
+  const score_type = (SCORING_TYPES as readonly string[]).includes(scoreTypeParam) ? scoreTypeParam : RANKING_DEFAULT_SCORE_TYPE
+  const playersMin = parseInt(searchParams.get('playersMin') ?? String(playersDefaultMinFor(score_type)), 10)
+  const partnersMin = parseInt(searchParams.get('partnersMin') ?? String(partnersDefaultMinFor(score_type)), 10)
+  const group = searchParams.get('group') ?? TOURNAMENT_GROUP_ALL
   const periodParam = searchParams.get('period') ?? STATS_PERIOD_ALL
   const period = periodParam === STATS_PERIOD_RECENT ? STATS_PERIOD_RECENT : STATS_PERIOD_ALL
 

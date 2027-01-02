@@ -20,7 +20,7 @@ import { FilterName } from '@/src/ui/shared/FilterName'
 import { NumberFilterInput } from '@/src/ui/shared/NumberFilterInput'
 import { BACK_KEY, ROWS_PER_PAGE, FILTER_DEBOUNCE_MS, WIDTH_NAME, WIDTH_NZB, WIDTH_CLUB, WIDTH_RANK } from '@/src/lib/constants'
 
-interface PlayerRow {
+type PlayerRow = {
   pl_plid:             number
   pl_player_nzb: number | null
   pl_name:             string
@@ -31,7 +31,7 @@ interface PlayerRow {
   pl_rating:           number
   pl_a_points:         number
   a1_sessions:         number
-  a1_avg_pct:          number
+  a1_score_avg:          number
   pl_tracked:      boolean
 }
 
@@ -46,6 +46,7 @@ export default function PlayersAdmin() {
   const [page,          setPage]          = useState(1)
   const [itemsPerPage,  setItemsPerPage]  = useState(ROWS_PER_PAGE)
   const [toggling,      setToggling]      = useState<Set<number>>(new Set())
+  const [saveError,     setSaveError]     = useState<string | null>(null)
 
   //
   //  Overall tracked count, independent of the name/nz filter below — fetched once on mount
@@ -74,6 +75,7 @@ export default function PlayersAdmin() {
 
           const r = await fetch(`/api/admin/players?${params.toString()}`)
           const data = await r.json()
+          if (!r.ok) throw new Error(data.error)
           setPlayers(data.rows as PlayerRow[])
           setTotalPages(data.totalPages ?? 1)
           setTotalCount(data.totalCount ?? 0)
@@ -85,23 +87,29 @@ export default function PlayersAdmin() {
   }, [filter_name, filter_player_nzb, page, itemsPerPage])
 
   //----------------------------------------------------------------------------------------------
-  //  toggle — PATCHes /api/admin/players/[plid]/all-results to flip pl_tracked, updating the row
-  //  and the header count optimistically; `toggling` gates the checkbox while in flight
+  //  toggle — PATCHes /api/admin/players/[plid]/tracked to flip pl_tracked, updating the row
+  //  and the header count once it is saved, or showing why it wasn't; `toggling` gates the checkbox while in flight
   //----------------------------------------------------------------------------------------------
   async function toggle(plid: number, current: boolean) {
     setToggling(prev => new Set([...prev, plid]))
+    setSaveError(null)
     try {
-      const res = await fetch(`/api/admin/players/${plid}/all-results`, {
+      const res = await fetch(`/api/admin/players/${plid}/tracked`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ all_results: !current }),
+        body: JSON.stringify({ pl_tracked: !current }),
       })
       if (res.ok) {
         setPlayers(prev => prev.map(p =>
           p.pl_plid === plid ? { ...p, pl_tracked: !current } : p
         ))
         setTrackedCount(prev => prev + (current ? -1 : 1))
+      } else {
+        const data = await res.json()
+        setSaveError(data.error)
       }
+    } catch (err) {
+      setSaveError((err as Error).message)
     } finally {
       setToggling(prev => { const s = new Set(prev); s.delete(plid); return s })
     }
@@ -118,6 +126,8 @@ export default function PlayersAdmin() {
           {trackedCount} tracked · {totalCount} total
         </span>
       </div>
+
+      {saveError && <p className='text-sm text-red-600'>Tracked tick not saved: {saveError}</p>}
 
       {!hasLoadedOnce ? (
         <p className='text-sm text-gray-400'>Loading…</p>
@@ -137,7 +147,7 @@ export default function PlayersAdmin() {
                 </tr>
               </thead>
               <tbody>
-                {players.map(({ pl_plid, pl_name, pl_player_nzb, cl_club, pl_rank, a1_sessions, a1_avg_pct, pl_tracked }) => (
+                {players.map(({ pl_plid, pl_name, pl_player_nzb, cl_club, pl_rank, a1_sessions, a1_score_avg, pl_tracked }) => (
                   <tr key={pl_plid}
                     className={`border-b border-gray-100 ${pl_tracked ? 'bg-green-50' : 'hover:bg-gray-50'}`}>
                     <td className='row-cell'>
@@ -156,7 +166,7 @@ export default function PlayersAdmin() {
                     <td className='row-cell text-gray-500 text-xs'>{pl_rank || '—'}</td>
                     <td className='row-cell text-right text-gray-600'>{a1_sessions}</td>
                     <td className='row-cell text-right text-gray-600'>
-                      {a1_avg_pct > 0 ? `${parseFloat(String(a1_avg_pct)).toFixed(2)}%` : '—'}
+                      {a1_score_avg > 0 ? `${parseFloat(String(a1_score_avg)).toFixed(2)}%` : '—'}
                     </td>
                   </tr>
                 ))}

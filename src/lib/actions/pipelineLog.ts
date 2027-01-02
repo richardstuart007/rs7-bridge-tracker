@@ -4,6 +4,7 @@ import { table_query } from 'rs7-shared/table_query'
 import { table_write } from 'rs7-shared/table_write'
 import { table_truncate } from 'rs7-shared/table_truncate'
 import { write_logging } from 'rs7-shared/write_logging'
+import { PIPELINE_STEPS } from '@/src/lib/constants'
 
 export type PipelineStatus = {
   pip_pipid:        number
@@ -140,7 +141,7 @@ export async function logPipelineStep(args: {
 //  "Start Run" marker row that every later step of this run reuses via
 //  resolvePipRunId(false). This is the only place a new run is created.
 //  `toDate` (ISO YYYY-MM-DD) is the run's process-nothing-past cap, recorded on this
-//  step-0 row only. `truncateStaging` clears ts1_sessions/ts2_results as part of
+//  step-0 row only. `truncateStaging` clears wk_s1_sessions/wk_s2_results as part of
 //  step 0 — used by the self-contained per-day / per-batch scrape cron routes so each
 //  invocation starts from clean staging. Returns the new run_id.
 //----------------------------------------------------------------------------------
@@ -148,14 +149,14 @@ export async function startPipelineRun(toDate?: string, truncateStaging = false)
   const t0 = Date.now()
   const run_id = await resolvePipRunId(true)
   if (truncateStaging) {
-    const t1 = await table_truncate('ts1_sessions', 'pipelineLog/startPipelineRun-truncate-ts1')
-    const t2 = await table_truncate('ts2_results',  'pipelineLog/startPipelineRun-truncate-ts2')
+    const t1 = await table_truncate('wk_s1_sessions', 'pipelineLog/startPipelineRun-truncate-ts1')
+    const t2 = await table_truncate('wk_s2_results',  'pipelineLog/startPipelineRun-truncate-ts2')
     if (!t1.ok || !t2.ok) {
       write_logging({ lg_functionname: 'startPipelineRun', lg_caller: 'pipelineLog/startPipelineRun', lg_msg: 'Failed to truncate staging tables: ' + (t1.error ?? t2.error), lg_severity: 'E' })
     }
   }
   await logPipelineStep({
-    run_id, step: 0, step_name: 'Start Run',
+    run_id, step: PIPELINE_STEPS.start, step_name: 'Start Run',
     duration_ms: Date.now() - t0,
     to_date: toDate
   })

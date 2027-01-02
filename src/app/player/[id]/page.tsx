@@ -50,7 +50,7 @@ export default async function PlayerPage({ params, searchParams }: PageProps) {
     <div className='w-full max-w-[1920px] px-4 py-6 space-y-4'>
       <AppHeader />
       <Suspense fallback={<div className='text-sm text-gray-500 py-8 text-center'>Loading…</div>}>
-        <PlayerPageClient key={key} playerId={parseInt(id, 10)} />
+        <PlayerPageClient key={key} plid={parseInt(id, 10)} />
       </Suspense>
     </div>
   )

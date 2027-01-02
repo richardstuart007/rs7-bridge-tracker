@@ -37,7 +37,7 @@ import path from 'node:path'
 import { table_query } from 'rs7-shared/table_query'
 import { write_logging } from 'rs7-shared/write_logging'
 import {
-  SNAPSHOT_EXPORT_FOLDER, SNAPSHOT_EXPORT_TABLES, SNAPSHOT_EXPORT_DB_FILENAME
+  SNAPSHOT_EXPORT_FOLDER, SNAPSHOT_EXPORT_TABLES, SNAPSHOT_EXPORT_DB_FILENAME, IS_DEV
 } from '@/src/lib/constants'
 import { writeSnapshotDb, type SnapshotTable } from '@/src/lib/actions/writeSnapshotDb'
 
@@ -55,7 +55,7 @@ export type ExportSnapshotResponse =
   | { ok: false; error: string }
 
 export async function exportSnapshot(): Promise<ExportSnapshotResponse> {
-  if (process.env.NEXT_PUBLIC_APPENV_ISDEV !== 'true') {
+  if (!IS_DEV) {
     return { ok: false, error: 'The snapshot export only runs locally' }
   }
   try {
